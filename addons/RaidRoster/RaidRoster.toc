@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: RaidRoster
+## Notes: Rosters, raids, inscriptions et calendrier de guilde.
+## Version: 0.1.0
+## SavedVariables: RaidRosterDB
+## SavedVariablesPerCharacter: RaidRosterCharDB
+Core.lua
+Sync.lua
+Calendar.lua
+UI.lua
+Bootstrap.lua

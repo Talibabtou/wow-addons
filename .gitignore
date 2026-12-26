@@ -1,0 +1,26 @@
+# Données du jeu et sauvegardes
+[Ww][Tt][Ff]/
+SavedVariables/
+Cache/
+Logs/
+Screenshots/
+*.bak
+*.old
+*.log
+# Paquets et restauration locale
+*.zip
+*.7z
+*.bundle
+/private/
+/dist/
+/backups/
+# Environnement local
+.env
+.env.*
+*.pem
+*.key
+__pycache__/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

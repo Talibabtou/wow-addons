@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: CritShake Forever
+## Notes: Critical hit visual tremor. /critshake
+## Author: Adapted from IMPACT by Ronan DMP
+## Version: 1.0.1
+## SavedVariables: CritShakeForeverDB
+Shake.lua
+SoloMatcher.lua
+CritShakeForever.lua

@@ -1,0 +1,7 @@
+## Interface: 16001
+## Title: NetWorth
+## Notes: Bag and bank value, with last-seen character wealth.
+## Version: 1.1.7
+## OptionalDeps: Auctionator
+## SavedVariables: NetWorthDB
+NetWorth.lua

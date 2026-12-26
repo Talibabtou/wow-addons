@@ -1,0 +1,1 @@
+Test offline: depuis le dossier RaidRoster, lancer `lua Tests/test.lua .` avec Lua 5.4. Les tests utilisent des API WoW simulées et non le client réel. Les fichiers de ce dossier ne sont pas chargés par WoW.

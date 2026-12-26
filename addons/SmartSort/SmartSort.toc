@@ -1,0 +1,12 @@
+## Interface: 16001
+## Title: SmartSort
+## Notes: Independent inventory sorting, merchant sales, item locks and optional preset integration.
+## Version: 1.2.0
+## OptionalDeps: FlareUI
+## SavedVariables: SmartSortSalePace
+## SavedVariablesPerCharacter: SmartSortDB
+Core.lua
+SmartSort.lua
+
+SalePrices.lua
+Sell.lua

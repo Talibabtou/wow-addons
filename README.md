@@ -1,1 +1,38 @@
-# wow-addons
+# WoW Addons • Talibabtou
+
+Extensions pour **WoW Forever**, client français. Chaque dossier sous [addons](addons/) correspond à un addon installable et garde sa propre version.
+
+| Addon | Dernière archive intégrée ici | Fonction |
+| --- | --- | --- |
+| [SmartSort](addons/SmartSort/) | 1.2.0 | Tri, cadenas et vente au marchand |
+| [GearVault](addons/GearVault/) | 1.1.4 | Ensembles, comparaisons et cache de banque |
+| [NetWorth](addons/NetWorth/) | 1.1.7 | Fortune et valeur des stocks |
+| [CleanTooltips](addons/CleanTooltips/) | 1.2.4 | Infobulles et interface de l’hôtel des ventes |
+| [CritShakeForever](addons/CritShakeForever/) | 1.0.1 Classic | Effet de caméra sur les coups critiques |
+| [RaidRoster](addons/RaidRoster/) | 0.1.0 alpha | Raids, inscriptions et calendrier de guilde en cours de test |
+
+## Installation manuelle
+
+1. Quitter WoW et sauvegarder les dossiers de l’addon et les données de `WTF` en dehors du jeu.
+2. Copier uniquement le dossier de l’addon choisi dans `Interface/AddOns`. Par exemple, vérifier que le chemin obtenu est `Interface/AddOns/SmartSort/SmartSort.toc`.
+3. Relancer le jeu et vérifier la version dans le fichier TOC. Comparer les versions avant de remplacer une installation plus récente.
+
+GearVault et SmartSort sont indépendants depuis GearVault 1.1.0. Pour la vente groupée, vérifier les cadenas et les piles proposées avant de confirmer. Une vente déjà envoyée peut aboutir après un arrêt.
+
+## Historique et vérification
+
+Le [journal de restauration](docs/HISTORIQUE.md) distingue les sources disponibles des versions restant à retrouver. Le [catalogue](docs/versions.tsv) donne l’empreinte de chaque ZIP de référence et celle de son répertoire Git, y compris pour les modules conservés hors du dépôt public.
+
+Depuis la racine, lancer `python scripts/verify.py` avec Python 3.10+ et Git. Pour vérifier une archive locale, utiliser `python scripts/verify.py chemin/vers/archive.zip`. Les fichiers ZIP ne sont pas suivis dans Git.
+
+## Contributions et licences
+
+Voir [AGENTS.md](AGENTS.md) pour les conventions de développement. Les licences et crédits sont propres à chaque module. CritShakeForever conserve [COPYING](addons/CritShakeForever/COPYING) et la [notice WombatLog](addons/CritShakeForever/LICENSE-WombatLog.txt).
+
+Pour inventorier les ZIP du dossier Téléchargements sous Windows, depuis un terminal PowerShell ouvert dans le dépôt, lancer la commande suivante.
+
+```powershell
+py -3 scripts/verify.py "$HOME\Downloads"
+```
+
+Le script compare localement les empreintes des ZIP dont le nom commence par un nom d’addon connu. Un ZIP non référencé peut aussi être une copie recompressée. Vérifier son contenu avant de conclure à une nouvelle version.
