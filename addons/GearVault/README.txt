@@ -1,3 +1,13 @@
+1.1.3 — Bank cache layering
+- Keep the read-only cache and its controls on LOW strata, independently of the MEDIUM GearVault panel, so overlap never covers the gear interface. Existing anchoring and visibility are unchanged.
+
+1.1.2 — Native paper doll layout and combined bank cache
+- Native left/right slot order, centered main hand/off hand/relic row, exactly three alternative slots.
+- Shirt and tabard are cosmetic placeholders only; the existing 17 combat gear slots and saved presets are unchanged.
+- Native single-piece slot artwork and quality frame; disable texture pixel snapping when supported, explicit relative frame levels above template decoration, no per-frame processing.
+- Combined read-only bank cache: all saved bank slots in one grid, adaptive dimensions, scroll only when needed, native bag slot atlas, full-color icons and quality borders, snapshot date at bottom right.
+- SmartSortAPI, comparison, transfers and SavedVariables unchanged.
+
 1.1.1 — Bank cache button visibility
 - Hide the Bank button while the real bank is open. Restore it when the bank closes; manual opening via /gv or minimap outside the bank is unchanged.
 - No changes to SmartSort, saved data or equipment sets.
