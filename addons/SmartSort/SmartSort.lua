@@ -371,6 +371,7 @@ local function visitButtons(fn)
     for _,f in ipairs(roots()) do walk(f,0) end
 end
 local function scopeAllowed(scope, ownCursor)
+    if SS.SaleActive and SS.SaleActive() then return false,T('Vente en cours.','Sale in progress.') end
     if InCombatLockdown() then return false,T('Quitte le combat.','Leave combat.') end
     if scope=='bank' and not B.bankOpen() then return false,T('Ouvre ta banque personnelle.','Open your personal bank.') end
     local panel=(_G.BankFrame and _G.BankFrame.BankPanel) or _G.BankPanel
@@ -1609,6 +1610,7 @@ end
 local saleQuietAt=0
 updateSortState=function()
     if not cfg or job then return end
+    if SS.SaleActive and SS.SaleActive() then return end
     local visible={bags=false,bank=false}
     for f,w in pairs(visibleSlots) do if f:IsVisible() then visible[w.scope]=true end end
     -- Also detect the combined backpack on an empty inventory.

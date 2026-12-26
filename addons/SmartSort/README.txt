@@ -1,3 +1,19 @@
+SmartSort 1.2.0 — WoW Forever 16001
+
+Chez un marchand, ouvrir les sacs et cliquer sur Tout vendre à gauche de la recherche
+ou utiliser /ssvente ou /vdvente. Vérifier les pages et exclure les piles à garder
+avant de confirmer. Toutes les qualités sont concernées, composants compris.
+Stop interrompt les envois suivants. Une vente déjà envoyée peut aboutir.
+Le rachat est limité. Les cadenas protègent aussi les autres exemplaires du même
+identifiant. Les sets et alternatives GearVault sont protégés si GearVault est chargé.
+Les prix sont des estimations locales Wago.tools 1.60.1.71619 filtrées comme
+dans GoodDeals 1.4.1. Seule la disparition de la pile avec un crédit valide la vente.
+La cadence est indépendante du tri. Les anciens délais sont importés par royaume
+à la première connexion avec GoodDeals chargé. Sinon, départ à 80 ms.
+Le tri et les transferts attendent la fin de la vente ou la fermeture de l’aperçu.
+Installer GoodDeals 1.5.0 en même temps si vous utilisez les deux addons.
+SmartSort fonctionne seul, sans GoodDeals ni Auctionator.
+
 SmartSort 1.1.1 — shared transaction engine
 Bags, reagent bag and bank use the same tolerant slot/cursor acknowledgement rules. Transfers retain their stricter existing checks. Complete a pickup/swap/return in the same frame whenever acknowledged; adaptive pacing applies between completed moves, with individual retries only for unacknowledged calls. No additional final pacing delay. Category preferences, saved locks, and API v1 are unchanged. Live cursor visibility depends on the client accepting immediate calls.
 

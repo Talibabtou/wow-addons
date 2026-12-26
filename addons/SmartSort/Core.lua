@@ -121,7 +121,7 @@ function API.RegisterPresetProvider(p)
     if SS.SortInventoryRefreshed then SS.SortInventoryRefreshed() end
     return true
 end
-function API.IsBusy() return busy end
+function API.IsBusy() return busy or (SS.SaleActive and SS.SaleActive()) or false end
 function API.NotifyPresetsChanged()
     if SS.SortInventoryRefreshed then SS.SortInventoryRefreshed() end
 end
@@ -135,7 +135,7 @@ SS.SetTransferStatus=function(...)
     if provider and provider.OnTransferStatus then provider.OnTransferStatus(...) end
 end
 SS.SortBridge={
-    db=database, sets=sets, roles=roles, slots=slotList,
+    isSorting=function() return busy end, db=database, sets=sets, roles=roles, slots=slotList,
     bankOpen=function() return bankOpen end,
     setBankOpen=function(value) bankOpen=value end,
     bankReady=function() return provider and provider.BankReady() or false end,
