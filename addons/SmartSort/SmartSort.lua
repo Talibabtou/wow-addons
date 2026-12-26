@@ -633,15 +633,29 @@ end
 -- Prefer direct moves into an empty final destination, then resolve occupied cycles.
 local function nextSwap(list,desired,available)
     local swapSrc,swapDst,missing,blocked
+    -- Reverse insertion keeps the original ascending source preference.
+    -- Keys narrow candidates only. Still check GUID, pin, binding and availability.
+    local first,following={},{}
+    for j=#list,1,-1 do
+        local r=list[j].item
+        if r and not orderEqual(r,desired[j]) then
+            local k=r.key or false
+            following[j]=first[k]
+            first[k]=j
+        end
+    end
     for i,p in ipairs(list) do
         local target=desired[i]
         if target and not orderEqual(p.item,target) then
             local source,found
-            for j,q in ipairs(list) do
-                if j~=i and orderEqual(q.item,target) and not orderEqual(q.item,desired[j]) then
+            local j=first[target.key or false]
+            while j do
+                local q=list[j]
+                if j~=i and orderEqual(q.item,target) then
                     found=true
                     if not available or (available(p) and available(q)) then source=j; break end
                 end
+                j=following[j]
             end
             if not found then missing=true
             elseif not source then blocked=true
@@ -1140,6 +1154,7 @@ end
 scheduleStep=function(j,immediate)
     if job~=j then return end
     if j.inBurst and not j.waiting then j.continueBurst=true; return end
+    if immediate and j.waiting and j.waitPhase=='pace' and not paceReady(j) then immediate=false end
     local delay=immediate and 0 or nextDelay(j)
     if j.scheduled and (j.scheduled.delay==0 or delay~=0) then return end
     local ticket={delay=delay}; j.scheduled=ticket
@@ -1591,6 +1606,7 @@ updateSortControls=function()
         optionRun:SetEnabled(not job and not sorted and scopeAllowed(mode) and true or false)
     end
 end
+local saleQuietAt=0
 updateSortState=function()
     if not cfg or job then return end
     local visible={bags=false,bank=false}
@@ -1606,7 +1622,20 @@ updateSortState=function()
     local interested={}
     for _,v in pairs(sortButtons) do if v.overlay:IsVisible() then interested[v.scope]=true end end
     if options and options:IsShown() then interested[mode]=true end
-    if autoPending then interested.bags=true end
+    -- Keep lock overlays responsive during sales. Only defer the full planner.
+    if merchantOpen() and GetTime()<saleQuietAt and (autoPending or (interested.bags and dirty.bags)) then
+        interested.bags=nil
+        if not autoWake then
+            autoWake=true
+            C_Timer.After(saleQuietAt-GetTime()+.01,function()
+                autoWake=false
+                if autoPending or dirty.bags then queueUI(false) end
+            end)
+        end
+        updateSortControls()
+        return
+    end
+    if autoPending then interested.bags=nil end
     for scope in pairs(interested) do
         if dirty[scope] then
             states[scope]=inspectSortState(scope,true)
@@ -1621,18 +1650,16 @@ updateSortState=function()
                 autoWake=true
                 C_Timer.After(remaining+.01,function()
                     autoWake=false
-                    if autoPending then queueUI(false) end
+                    if autoPending or dirty.bags then queueUI(false) end
                 end)
             end
             return
         end
-        -- Use a fresh complete layout, not the cached early-opening widgets.
-        -- No recurring timer for unknown item data: retry on actual events.
-        local state=inspectSortState('bags',false)
-        states.bags=state; dirty.bags=false; updateSortControls()
-        if state~='unknown' then
-            autoPending=false
-            if state=='needed' and cfg.autoOpen and visible.bags and scopeAllowed('bags') then start('bags',true) end
+        -- start already performs a full read-only preflight, including reagent slots.
+        autoPending=false
+        if cfg.autoOpen and visible.bags and scopeAllowed('bags') then
+            start('bags',true)
+            if not job and states.bags=='unknown' then autoPending=true end
         end
     end
 end
@@ -1668,7 +1695,7 @@ restoreClickShields=function()
         local pinned=false
         if f:IsVisible() and w.bag and w.slot then
             local b,slot=B.buttonPos(f,valid)
-            if b then pinned=not not isPinned(b,slot,itemAt(b,slot)) end
+            if b and cfg.locks[pos(b,slot)] then pinned=not not isPinned(b,slot,itemAt(b,slot)) end
         end
         w.pinned=pinned; w.lock:SetShown(pinned); w.click:SetShown(pinned)
     end
@@ -1826,8 +1853,12 @@ events:SetScript('OnEvent',function(_,event,arg,success)
         if arg and pendingItemIDs[arg] then pendingItemIDs[arg]=nil; if success~=false then invalidateSortState(); queueUI(false) end end
     elseif event=='MERCHANT_SHOW' or event=='MERCHANT_CLOSED' or event=='MERCHANT_UPDATE' then
         if event=='MERCHANT_SHOW' then cancelProtectedCursor() end
-        if not InCombatLockdown() then refreshVendorGuard(); refreshUI() end
-        queueUI(true)
+        -- Vendor stock changes do not replace bag widgets. BAG_UPDATE handles contents.
+        refreshVendorGuard()
+        if event~='MERCHANT_UPDATE' then
+            saleQuietAt=0
+            queueUI(false)
+        end
     elseif event=='BANKFRAME_CLOSED' then
         if job and job.scope=='bank' then stop(T('Banque fermée : rangement arrêté.','Bank closed: sorting stopped.')) end
         clearHover(); queueUI(true)
@@ -1846,6 +1877,7 @@ events:SetScript('OnEvent',function(_,event,arg,success)
         if GetCursorInfo() then autoPending=false; updateSortControls(); hideLockClicks(); clearHover()
         else if altLockActive() then refreshUI() end; queueUI(false) end
     elseif event=='BAG_UPDATE' or event=='BAG_UPDATE_DELAYED' or event=='ITEM_LOCK_CHANGED' or event=='PLAYER_EQUIPMENT_CHANGED' or event=='PLAYERBANKSLOTS_CHANGED' or event=='PLAYERBANKBAGSLOTS_CHANGED' or event=='BANK_TAB_SLOTS_CHANGED' or event=='PLAYERBANKTAB_SLOTS_CHANGED' then
+        if not job and merchantOpen() then saleQuietAt=GetTime()+.45 end
         invalidateSortState(); queueUI(false)
         if job and job.waiting then scheduleStep(job,true) end
     else

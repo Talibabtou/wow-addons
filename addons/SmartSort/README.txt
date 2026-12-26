@@ -1,4 +1,4 @@
-SmartSort 1.1.0 — shared transaction engine
+SmartSort 1.1.1 — shared transaction engine
 Bags, reagent bag and bank use the same tolerant slot/cursor acknowledgement rules. Transfers retain their stricter existing checks. Complete a pickup/swap/return in the same frame whenever acknowledged; adaptive pacing applies between completed moves, with individual retries only for unacknowledged calls. No additional final pacing delay. Category preferences, saved locks, and API v1 are unchanged. Live cursor visibility depends on the client accepting immediate calls.
 
 SmartSort 1.0.2 — category blocks and adaptive bank pace
