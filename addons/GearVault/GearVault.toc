@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: GearVault
 ## Notes: Virtual equipment sets, comparison and physical inventory sorting.
-## Version: 0.4.2
+## Version: 0.6.1
 ## OptionalDeps: FlareUI
 ## SavedVariablesPerCharacter: GearVaultDB
 Score.lua

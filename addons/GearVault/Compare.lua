@@ -584,7 +584,7 @@ function GV.InitCompare(getDB,metadata,lookup,roles,colors)
             busy=false
             if not ok then
                 hide()
-                if not GV.compareError then GV.compareError=true; print('|cffffd36bGearVault:|r '..T('Comparaison indisponible : ','Comparison unavailable: ')..tostring(err)) end
+                GV.compareError=true -- Keep failure state without chat output.
             end
         end)
     end

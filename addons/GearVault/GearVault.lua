@@ -17,12 +17,15 @@ local slotInfo = {
  [18]={'RangedSlot','Libram','Relic','INVTYPE_RELIC'},
 }
 local db, frame, refresh, scan, queued
-local updateHighlights, paintBank, hookBank, makeFrame, toggleFrame
+local updateHighlights, paintBank, hookBank, makeFrame, toggleFrame, updateBankCache, anchorBankCache
 local bankOpenedVault=false
+local manualCacheOpen=false
 local bankOpen, bankReady, liveReady = false, false, false
 local live, byPosition = {}, {}
 local origin
 local sorting=false
+local transferStatus={}
+local updateTransferControls
 local requestedIDs, pendingIDs = {}, {}
 local trackedIDs, unresolvedIDs={}, {}
 local metadataReady=setmetatable({},{__mode="k"})
@@ -36,7 +39,7 @@ local function call(fn,...)
     local ok,v = pcall(fn,...)
     if ok then return public(v) end
 end
-local function msg(s) print('|cffffd36bGearVault:|r '..s) end
+local function msg(_) end -- Silent: retain existing control flow without chat output.
 local function now() return GetServerTime and GetServerTime() or time() end
 local function key(link) return type(link)=='string' and (link:match('|H(item:[^|]+)|h') or link:match('^(item:[^|]+)$')) or nil end
 local function sameLink(a,b) return key(a) ~= nil and key(a)==key(b) end
@@ -127,10 +130,20 @@ local function readBag(bag,where,list,positions)
                 if type(info)=='table' then link=public(info.hyperlink); id=id or public(info.itemID) end
             end
         end
-        if key(link) then add(list,positions,makeRecord(link,itemGUID(bag,slot),where,bag,slot))
+        if key(link) then
+            local r=makeRecord(link,itemGUID(bag,slot),where,bag,slot)
+            if where=='bank' then
+                local info=call(C_Container.GetContainerItemInfo,bag,slot)
+                if type(info)=='table' then
+                    r.count=public(info.stackCount); r.icon=public(info.iconFileID); r.quality=public(info.quality)
+                    if public(info.isLocked) then complete=false end
+                end
+                if not r.count then complete=false end
+            end
+            add(list,positions,r)
         elseif id then complete=false; unresolvedIDs[id]=true end
     end
-    return complete,n>0
+    return complete,n>0,n
 end
 local function cursorItem()
     local typ,id,link=GetCursorInfo()
@@ -206,15 +219,20 @@ scan=function()
     end
     live,byPosition,liveReady=list,positions,complete
     if bankOpen then
-        local b,p={},{}
-        local good,readable=true,false
-        for _,bag in ipairs(bagIDs(true)) do
-            local ok,has=readBag(bag,'bank',b,p)
-            if not ok then good=false end
-            if has then readable=true end
+        local panel=(_G.BankFrame and _G.BankFrame.BankPanel) or _G.BankPanel
+        local bt=panel and call(panel.GetActiveBankType,panel)
+        local personal=bt==nil or (Enum and Enum.BankType and bt==Enum.BankType.Character)
+        local b,p,sizes={},{},{}
+        local good,readable=not not personal,false
+        if personal then
+            for _,bag in ipairs(bagIDs(true)) do
+                local ok,has,n=readBag(bag,'bank',b,p)
+                if not ok then good=false end
+                if has then readable=true; sizes[#sizes+1]={bag=bag,size=n} end
+            end
         end
         bankReady=good and readable
-        if bankReady then db.bank=b; db.bankSeen=now() end
+        if bankReady then db.bank=b; db.bankLayout=sizes; db.bankSeen=now() end
         for k,v in pairs(p) do byPosition[k]=v end
     end
     if refresh then refresh() end
@@ -257,6 +275,7 @@ local function dropAllowed(s,slot,alt,r)
     return allowed(slot,r) and not (slot==17 and isTwo(s)) and not duplicate(s,slot,r)
 end
 local function saveDrop(role,slot,alt)
+    if sorting then return end
     if InCombatLockdown() then msg(T('Modification hors combat uniquement.','Changes are out of combat only.')); return end
     local r=fromCursor()
     if not r then return end
@@ -279,6 +298,7 @@ local function saveDrop(role,slot,alt)
     refresh(); queue()
 end
 local function import(role)
+    if sorting then return end
     if InCombatLockdown() or GetCursorInfo() then msg(T('Libère le curseur et quitte le combat.','Clear cursor and leave combat.')); return end
     local out={}
     for _,slot in ipairs(slotList) do
@@ -354,7 +374,7 @@ local function makeButton(parent,role,slot,alt,x,y)
     b:SetScript('OnReceiveDrag',function() saveDrop(role,slot,alt) end)
     b:SetScript('OnClick',function(self,button)
         if button=='LeftButton' and cursorItem() then saveDrop(role,slot,alt)
-        elseif button=='RightButton' and not GetCursorInfo() and not InCombatLockdown() then
+        elseif button=='RightButton' and not sorting and not GetCursorInfo() and not InCombatLockdown() then
             local s=db.sets[role]; if alt then s.alts[slot]=nil else s.slots[slot]=nil end
             refresh()
         end
@@ -364,6 +384,31 @@ local function makeButton(parent,role,slot,alt,x,y)
     return b
 end
 local panels={}
+updateTransferControls=function()
+    if not db then return end
+    local enabled=bankOpen and bankReady and not sorting and not InCombatLockdown() and not GetCursorInfo()
+    for role,p in pairs(panels) do
+        if p.withdraw then
+            local any=next(db.sets[role].slots)~=nil or next(db.sets[role].alts)~=nil
+            local bag,bank=false,false
+            if enabled and any then
+                for _,group in ipairs({db.sets[role].slots,db.sets[role].alts}) do
+                    for _,r in pairs(group) do local where=lookup(r); bag=bag or where=='bag'; bank=bank or where=='bank' end
+                end
+            end
+            p.withdraw:SetEnabled(not not (enabled and any and bank))
+            p.deposit:SetEnabled(not not (enabled and any and bag))
+            p.imp:SetEnabled(not sorting and not InCombatLockdown() and not GetCursorInfo())
+            local st=transferStatus[role]
+            p.transferLine:SetText(st and st.short or '')
+            p.transferLine:SetTextColor(st and st.error and 1 or .75,st and st.error and .43 or .75,st and st.error and .35 or .75)
+        end
+    end
+end
+GV.SetTransferStatus=function(role,short,detail,err)
+    transferStatus[role]={short=short,detail=detail,error=err}
+    updateTransferControls()
+end
 updateHighlights=function()
     if not db or not frame or not frame:IsShown() then return end
     local r=not sorting and not InCombatLockdown() and fromCursor() or nil
@@ -404,10 +449,122 @@ refresh=function()
         end
     end
     updateHighlights()
+    updateTransferControls()
     if paintBank then paintBank() end
+    if updateBankCache then updateBankCache() end
     if GV.RefreshCompare then GV.RefreshCompare() end
     if GV.SortInventoryRefreshed then GV.SortInventoryRefreshed() end
 end
+-- Independent read-only view, never a native bank item button. It is not
+-- included in SmartSort discovery, and never invokes an inventory action.
+local cache,cacheRendered,cacheLayout
+local CACHE_COLS,CACHE_CELL,CACHE_GAP=9,32,4
+local function cacheLayoutFor(items,layout)
+    if type(layout)=='table' and #layout>0 then return layout,false end
+    -- Older SavedVariables contain item positions but not the actual capacities.
+    local sizes,rows={},{}
+    for _,r in ipairs(items or {}) do
+        if type(r.bag)=='number' and type(r.slot)=='number' and r.slot>0 then
+            sizes[r.bag]=math.max(sizes[r.bag] or 0,r.slot)
+        end
+    end
+    for bag,n in pairs(sizes) do rows[#rows+1]={bag=bag,size=n} end
+    table.sort(rows,function(a,b) return a.bag<b.bag end)
+    return rows,true
+end
+local function cachedIcon(r)
+    if not r then return nil end
+    if r.icon then return r.icon end
+    local getter=C_Item and C_Item.GetItemInfoInstant or GetItemInfoInstant
+    if getter then local ok,_,_,_,_,icon=pcall(getter,r.link); if ok and icon then return public(icon) end end
+    return 134400
+end
+local function clearCacheTooltip()
+    local owner=GameTooltip:GetOwner()
+    if owner and owner.GearVaultCacheSlot then GameTooltip:Hide() end
+end
+anchorBankCache=function()
+    if not cache or not frame then return end
+    cache:ClearAllPoints()
+    local right,left=frame:GetRight(),frame:GetLeft()
+    local available=UIParent:GetWidth()
+    local width=cache:GetWidth()+8
+    if right and left and available and available-right<width and left>available-right then
+        cache:SetPoint('TOPRIGHT',frame,'TOPLEFT',-6,0)
+    else cache:SetPoint('TOPLEFT',frame,'TOPRIGHT',6,0) end
+end
+local function makeBankCache()
+    cache=CreateFrame('Frame',nil,frame,'ButtonFrameTemplate'); cache.GearVaultOwned=true
+    cache:SetSize(366,600); cache:SetFrameLevel(frame:GetFrameLevel()+2); cache:SetClampedToScreen(true)
+    cache:EnableMouse(true)
+    if ButtonFrameTemplate_HideButtonBar then pcall(ButtonFrameTemplate_HideButtonBar,cache) end
+    if cache.CloseButton then cache.CloseButton:Hide() end
+    if cache.SetTitle then cache:SetTitle(T('Banque — dernier relevé','Bank — last seen')) elseif cache.TitleText then cache.TitleText:SetText(T('Banque — dernier relevé','Bank — last seen')) end
+    if cache.SetPortraitToAsset then pcall(cache.SetPortraitToAsset,cache,'Interface\\Icons\\INV_Misc_Bag_10') end
+    cache.note=cache:CreateFontString(nil,'ARTWORK','GameFontHighlightSmall'); cache.note:SetPoint('TOPLEFT',15,-35); cache.note:SetWidth(335); cache.note:SetJustifyH('LEFT'); cache.note:SetTextColor(.75,.75,.75)
+    cache.scroll=CreateFrame('ScrollFrame',nil,cache,'UIPanelScrollFrameTemplate'); cache.scroll:SetPoint('TOPLEFT',14,-77); cache.scroll:SetPoint('BOTTOMRIGHT',-30,14)
+    cache.content=CreateFrame('Frame',nil,cache.scroll); cache.content:SetSize(CACHE_COLS*(CACHE_CELL+CACHE_GAP),1); cache.scroll:SetScrollChild(cache.content)
+    cache.scroll:EnableMouseWheel(true); cache.scroll:SetScript('OnMouseWheel',function(self,delta)
+        self:SetVerticalScroll(math.max(0,math.min(self:GetVerticalScrollRange(),self:GetVerticalScroll()-delta*72)))
+    end)
+    cache.slots={}; cache.headings={}
+    cache:Hide(); cache:SetScript('OnHide',clearCacheTooltip)
+    anchorBankCache()
+end
+local function cacheSlot(i)
+    local f=cache.slots[i]; if f then return f end
+    f=CreateFrame('Frame',nil,cache.content); f.GearVaultOwned=true; f.GearVaultCacheSlot=true; f:SetSize(CACHE_CELL,CACHE_CELL); f:EnableMouse(true)
+    f.bg=f:CreateTexture(nil,'BACKGROUND'); f.bg:SetAllPoints(); f.bg:SetColorTexture(.08,.08,.08,.95)
+    f.icon=f:CreateTexture(nil,'ARTWORK'); f.icon:SetPoint('TOPLEFT',1,-1); f.icon:SetPoint('BOTTOMRIGHT',-1,1); f.icon:SetTexCoord(.07,.93,.07,.93); f.icon:SetAlpha(.72)
+    f.edge=f:CreateTexture(nil,'BACKGROUND',nil,1); f.edge:SetAllPoints(); f.edge:SetColorTexture(.27,.27,.27,.8)
+    f.count=f:CreateFontString(nil,'OVERLAY','NumberFontNormalSmall'); f.count:SetPoint('BOTTOMRIGHT',-2,2)
+    f:SetScript('OnEnter',function(self)
+        local r=self.record; if not r then return end
+        GameTooltip:SetOwner(self,'ANCHOR_RIGHT'); GameTooltip:SetHyperlink(r.link); GameTooltip:Show()
+    end)
+    f:SetScript('OnLeave',function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+    cache.slots[i]=f; return f
+end
+updateBankCache=function()
+    if not frame or not db then return end
+    if not manualCacheOpen or bankOpen or not frame:IsShown() then if cache then cache:Hide() end; return end
+    if not cache then makeBankCache() end
+    if cacheRendered~=db.bank or cacheLayout~=db.bankLayout then
+        clearCacheTooltip()
+        cacheRendered,cacheLayout=db.bank,db.bankLayout
+        local items=db.bank or {}; local layout,legacy=cacheLayoutFor(items,db.bankLayout)
+        local stamp=db.bankSeen and date('%d/%m/%Y %H:%M',db.bankSeen)
+        local hint=stamp and (T('Lecture seule · ','Read only · ')..stamp) or T('Ouvre ta banque pour enregistrer son contenu.','Open your bank to save its contents.')
+        if stamp and legacy then hint=hint..'\n'..T('Ancien relevé : capacité et quantités à actualiser.','Old snapshot: refresh capacity and counts.') end
+        cache.note:SetText(hint)
+        local map={}; for _,r in ipairs(items) do if r.bag and r.slot then map[posKey(r.bag,r.slot)]=r end end
+        local y,i,h=0,0,0
+        for index,tab in ipairs(layout) do
+            if type(tab.bag)=='number' and type(tab.size)=='number' and tab.size>0 then
+                h=h+1
+                local heading=cache.headings[h]
+                if not heading then heading=cache.content:CreateFontString(nil,'ARTWORK','GameFontNormalSmall'); cache.headings[h]=heading end
+                heading:ClearAllPoints(); heading:SetPoint('TOPLEFT',0,-y); heading:SetText(T('Sac bancaire ','Bank bag ')..index); heading:SetTextColor(.72,.67,.55); heading:Show(); y=y+18
+                for slot=1,tab.size do
+                    i=i+1; local f=cacheSlot(i); local r=map[posKey(tab.bag,slot)]
+                    local col,row=(slot-1)%CACHE_COLS,math.floor((slot-1)/CACHE_COLS)
+                    f:ClearAllPoints(); f:SetPoint('TOPLEFT',col*(CACHE_CELL+CACHE_GAP),-y-row*(CACHE_CELL+CACHE_GAP)); f.record=r
+                    f.icon:SetTexture(cachedIcon(r)); f.icon:SetDesaturated(false); f.icon:SetShown(r~=nil)
+                    f.count:SetText(r and r.count and r.count>1 and tostring(r.count) or '')
+                    local color=r and r.quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[r.quality]
+                    if color then f.edge:SetColorTexture(color.r*.65,color.g*.65,color.b*.65,.8) else f.edge:SetColorTexture(.27,.27,.27,.8) end
+                    f:Show()
+                end
+                y=y+math.ceil(tab.size/CACHE_COLS)*(CACHE_CELL+CACHE_GAP)+8
+            end
+        end
+        for k=i+1,#cache.slots do cache.slots[k].record=nil; cache.slots[k]:Hide() end
+        for k=h+1,#cache.headings do cache.headings[k]:Hide() end
+        cache.content:SetHeight(math.max(1,y)); cache.scroll:SetVerticalScroll(0)
+    end
+    if not cache:IsShown() then anchorBankCache(); cache:Show() end
+end
+
 makeFrame=function()
     frame=CreateFrame('Frame','GearVaultFrame',UIParent,'ButtonFrameTemplate')
     frame:SetSize(454,585); frame:SetFrameStrata('MEDIUM'); frame:SetFrameLevel(8); frame:SetClampedToScreen(true)
@@ -421,7 +578,7 @@ makeFrame=function()
     frame:SetMovable(true); frame:EnableMouse(true); frame:RegisterForDrag('LeftButton')
     frame:SetScript('OnDragStart',function(self) self:StartMoving() end)
     frame:SetScript('OnDragStop',function(self)
-        self:StopMovingOrSizing(); local point,_,relative,x,y=self:GetPoint(1); db.position={point=point,relative=relative,x=x,y=y}
+        self:StopMovingOrSizing(); local point,_,relative,x,y=self:GetPoint(1); db.position={point=point,relative=relative,x=x,y=y}; anchorBankCache()
     end)
     if frame.SetTitle then frame:SetTitle('GearVault') elseif frame.TitleText then frame.TitleText:SetText('GearVault') else
         local title=frame:CreateFontString(nil,'OVERLAY','GameFontNormal'); title:SetPoint('TOP',0,-6); title:SetText('GearVault')
@@ -456,23 +613,43 @@ makeFrame=function()
         imp:SetScript('OnClick',function()
             if next(db.sets[role].slots) then StaticPopup_Show('GEARVAULT_IMPORT',role,nil,role) else import(role) end
         end)
-        p:SetHeight(524)
+        p.imp=imp
+        local function transferButton(label,action,x)
+            local b=CreateFrame('Button',nil,p,'UIPanelButtonTemplate'); b:SetSize(64,22); b:SetPoint('TOPLEFT',x,-519); b:SetText(label)
+            b:SetScript('OnClick',function() if GV.TransferSet then GV.TransferSet(role,action) end end)
+            b:SetScript('OnEnter',function(self)
+                GameTooltip:SetOwner(self,'ANCHOR_RIGHT'); GameTooltip:AddLine(label)
+                GameTooltip:AddLine(action=='withdraw' and T('Banque vers sacs : ensemble et alternatives.','Bank to bags: set and alternatives.') or T('Sacs vers banque : ensemble et alternatives.','Bags to bank: set and alternatives.'),1,1,1,true)
+                GameTooltip:AddLine(T('Les pièces portées restent équipées.','Equipped pieces stay equipped.'),.8,.8,.8,true)
+                if not bankOpen then GameTooltip:AddLine(T('Ouvre la banque personnelle.','Open the personal bank.'),.8,.8,.8,true) end
+                GameTooltip:Show()
+            end)
+            b:SetScript('OnLeave',function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+            return b
+        end
+        p.withdraw=transferButton(T('Sortir','Withdraw'),'withdraw',5)
+        p.deposit=transferButton(T('Ranger','Deposit'),'deposit',71)
+        p.transferLine=p:CreateFontString(nil,'ARTWORK','GameFontHighlightSmall'); p.transferLine:SetPoint('TOP',0,-545); p.transferLine:SetWidth(134); p.transferLine:SetWordWrap(false)
+        local hit=CreateFrame('Frame',nil,p); hit:SetPoint('TOPLEFT',3,-543); hit:SetSize(134,18); hit:EnableMouse(true)
+        hit:SetScript('OnEnter',function(self) local st=transferStatus[role]; if st and st.detail then GameTooltip:SetOwner(self,'ANCHOR_RIGHT'); GameTooltip:AddLine(st.detail,1,1,1,true); GameTooltip:Show() end end)
+        hit:SetScript('OnLeave',function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+        p:SetHeight(565)
     end
-    frame:SetHeight(600)
+    frame:SetHeight(635)
     local hint=frame:CreateFontString(nil,'ARTWORK','GameFontHighlightSmall'); hint:SetPoint('BOTTOMLEFT',16,13); hint:SetText(T('Glisser-déposer · Clic droit : retirer','Drag and drop · Right click: remove'))
     local pvp=CreateFrame('Button',nil,frame,'UIPanelButtonTemplate'); pvp:SetSize(90,22); pvp:SetPoint('BOTTOMRIGHT',-13,8)
     local function layout()
         panels.PvP:SetShown(db.showPvP)
         frame:SetWidth(db.showPvP and 599 or 454)
         pvp:SetText(db.showPvP and 'PvP  −' or 'PvP  +')
-        updateHighlights()
+        anchorBankCache(); updateHighlights()
     end
     pvp:SetScript('OnClick',function() db.showPvP=not db.showPvP; layout() end)
     layout()
     frame:SetScript('OnShow',function()
         if scanDirty and not sorting and not GetCursorInfo() then scan() else refresh() end
     end)
-    frame:SetScript('OnHide',function() if GameTooltip:IsShown() then local owner=GameTooltip:GetOwner(); if owner and owner.role and panels[owner.role] and owner:GetParent()==panels[owner.role] then GameTooltip:Hide() end end end)
+    frame:SetScript('OnHide',function() manualCacheOpen=false; if cache then cache:Hide() end; if GameTooltip:IsShown() then local owner=GameTooltip:GetOwner(); if owner and owner.role and panels[owner.role] and owner:GetParent()==panels[owner.role] then GameTooltip:Hide() end end end)
     frame:Hide(); refresh()
 end
 local function capture(bag,slot)
@@ -631,7 +808,13 @@ end
 toggleFrame=function()
     if not db then return end
     if not frame then makeFrame() end
-    if frame:IsShown() then frame:Hide() else frame:Show(); bankOpenedVault=false end
+    if frame:IsShown() then
+        frame:Hide()
+    else
+        bankOpenedVault=false
+        manualCacheOpen=true
+        frame:Show()
+    end
 end
 local events=CreateFrame('Frame')
 for _,e in ipairs({'PLAYER_LOGIN','PLAYER_ENTERING_WORLD','PLAYER_EQUIPMENT_CHANGED','BAG_UPDATE_DELAYED','BAG_UPDATE','BANKFRAME_OPENED','BANKFRAME_CLOSED','PLAYERBANKSLOTS_CHANGED','PLAYERBANKBAGSLOTS_CHANGED','BANK_TAB_SLOTS_CHANGED','PLAYERBANKTAB_SLOTS_CHANGED','GET_ITEM_INFO_RECEIVED','ITEM_DATA_LOAD_RESULT','CURSOR_CHANGED','PLAYER_REGEN_DISABLED','PLAYER_REGEN_ENABLED'}) do pcall(events.RegisterEvent,events,e) end
@@ -652,25 +835,26 @@ events:SetScript('OnEvent',function(_,event,id,success)
         if not frame then makeFrame() end
         if firstOpen then
             bankOpenedVault=not frame:IsShown()
-            if bankOpenedVault then frame:Show() end
+            if bankOpenedVault then manualCacheOpen=false; frame:Show() end
         end
-        hookBank(); queue()
+        updateBankCache(); hookBank(); queue()
         C_Timer.After(.7,function() if bankOpen then hookBank(); queue(); schedulePaint() end end)
         C_Timer.After(1.8,function() if bankOpen then hookBank(); queue(); schedulePaint() end end)
     elseif event=='BANKFRAME_CLOSED' then
         bankOpen=false; bankReady=false
+        transferStatus={}; updateTransferControls()
         if bankOpenedVault and frame then frame:Hide() end
-        bankOpenedVault=false; paintBank(); queue()
+        bankOpenedVault=false; updateBankCache(); paintBank(); queue()
     elseif event=='CURSOR_CHANGED' then
         if sorting then return end
         if not GetCursorInfo() then origin=nil; if scanDirty then queue() end end
-        updateHighlights()
+        updateHighlights(); updateTransferControls()
     elseif event=='GET_ITEM_INFO_RECEIVED' or event=='ITEM_DATA_LOAD_RESULT' then
         -- Global item events also originate from Auctionator and other addons.
         local pending=id and pendingIDs[id]
         if pending then pendingIDs[id]=nil end
         if id and success~=false and (pending or trackedIDs[id] or unresolvedIDs[id]) then queue() end
-    elseif event=='PLAYER_REGEN_DISABLED' or event=='PLAYER_REGEN_ENABLED' then updateHighlights()
+    elseif event=='PLAYER_REGEN_DISABLED' or event=='PLAYER_REGEN_ENABLED' then updateHighlights(); updateTransferControls()
     elseif event=='PLAYERBANKSLOTS_CHANGED' or event=='PLAYERBANKBAGSLOTS_CHANGED' or event=='BANK_TAB_SLOTS_CHANGED' or event=='PLAYERBANKTAB_SLOTS_CHANGED' then
         if bankOpen then queue() end
     else queue() end
@@ -684,10 +868,22 @@ GV.SortBridge={
  bagIDs=bagIDs, roots=bankRoots, buttonPos=buttonPos, key=key, guid=itemGUID,
  lookup=lookup, roles=roles, colors=roleColors, slots=slotList, panels=panels,
  scan=queue, bankReady=function() return bankReady end,
+ equipped=function()
+     local out={}
+     for _,slot in ipairs(slotList) do
+         local link=call(GetInventoryItemLink,'player',slot)
+         if key(link) then out[#out+1]=makeRecord(link,itemGUID(nil,slot),'equipped',nil,slot)
+         elseif call(GetInventoryItemID,'player',slot) then return nil end
+     end
+     return out
+ end,
  sorting=function(active)
      sorting=active
+     updateTransferControls()
      if active then origin=nil; updateHighlights()
      else queue() end
  end,
 
 }
+
+if GV.BankCacheTest then GV.BankCacheTest({layout=cacheLayoutFor,readBag=readBag}) end
