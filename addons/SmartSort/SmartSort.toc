@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: SmartSort
 ## Notes: Independent inventory sorting, item locks and optional preset integration.
-## Version: 1.0.0
+## Version: 1.0.2
 ## OptionalDeps: FlareUI
 ## SavedVariablesPerCharacter: SmartSortDB
 Core.lua

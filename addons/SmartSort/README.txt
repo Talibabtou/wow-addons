@@ -1,3 +1,14 @@
+SmartSort 1.0.2 — category blocks and adaptive bank pace
+Keep items already in the correct category block. Unassigned equipment sorted by descending item level; preset equipment by anatomical slot then descending item level. Identical stackable items are grouped contiguously within each category and lock status, with no alphabetical sorting.
+Resolve reciprocal mismatches first. Bank adaptive minimum is now 15 ms (previously 120 ms); retain saved learned speed and all confirmation/retry checks.
+All 1.0.1 auto-open and click shield fixes included; modifier events no longer hide shields while sorting.
+
+SmartSort 1.0.1 — auto-open layout and click protection
+Wait for the combined-bag layout to settle and reject incomplete visual grids.
+All visible inventory slots (including empty slots) block mouse interactions during sorting/transfers.
+Ordinary interaction resumes after completion or abort; pin protection remains.
+No GearVault/API/DB or adaptive pacing changes.
+
 SmartSort 1.0.0 — extracted from GearVault 1.0.1
 
 Install both new folders together for the first login on each character.

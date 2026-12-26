@@ -18,10 +18,11 @@ local mode='bags'
 local widgets=setmetatable({},{__mode='k'})
 local sortButtons=setmetatable({},{__mode='k'})
 local layoutHooks=setmetatable({},{__mode='k'})
-local queueUI,clearHoverForSort,hideLockClicks,reconcileLocks,refreshVendorGuard
+local queueUI,clearHoverForSort,hideLockClicks,reconcileLocks,refreshVendorGuard,refreshBusyShields,restoreClickShields
 local updateSortState, invalidateSortState, updateSortControls
 local states, dirty = {}, {bags=true,bank=true}
 local bagsVisible, autoPending = false, false
+local autoReadyAt,autoWake = 0,false
 local pendingItemIDs={}
 local optionRun
 local heldPin
@@ -234,7 +235,9 @@ refreshVendorGuard=function()
     local button=_G.MerchantSellAllJunkButton or (MerchantFrame and MerchantFrame.SellAllJunkButton)
     if not button or InCombatLockdown() then return end
     local protect=false
-    if merchantOpen() and cfg then
+    if merchantOpen() and job then
+        protect=true
+    elseif merchantOpen() and cfg then
         local bags={}; for _,b in ipairs(B.bagIDs(false)) do bags[b]=true end
         for k,l in pairs(cfg.locks) do
             local b,slot=splitPos(k)
@@ -441,7 +444,26 @@ local function snapshot(scope,cachedLayout,readOnly)
         if a.order~=b.order then return a.order<b.order end
         return a.slot<b.slot
     end
-    table.sort(list,physicalOrder); table.sort(reagents,physicalOrder)
+    local function arrange(part)
+        if scope=='bags' then
+            local n=0
+            for _,p in ipairs(part) do if p.coord then n=n+1 end end
+            -- Never mix visual coordinates and fallback bag indices: the
+            -- resulting permutation changes as the combined frame opens.
+            if n>0 and n<#part then
+                if ContainerFrameCombinedBags and ContainerFrameCombinedBags:IsVisible() then return false end
+                for _,p in ipairs(part) do p.coord=nil end
+            end
+        end
+        table.sort(part,physicalOrder)
+        return true
+    end
+    if scope=='bags' and #list>0 and ContainerFrameCombinedBags and ContainerFrameCombinedBags:IsVisible() then
+        -- Even zero coordinates can mean that FlareUI has not built its grid yet.
+        local any=false; for _,p in ipairs(list) do if p.coord then any=true; break end end
+        if not any then return nil,T('Disposition des sacs en cours de chargement.','Bag layout still loading.') end
+    end
+    if not arrange(list) or not arrange(reagents) then return nil,T('Disposition des sacs en cours de chargement.','Bag layout still loading.') end
     return list,nil,reagents
 end
 -- Pure deterministic planner: merge first, then build desired slot order. No game calls.
@@ -461,28 +483,145 @@ local function planMerge(list,available)
     end
     return nil,nil,nil,blocked
 end
+-- Flexible blocks keep existing positions; gear is ordered by item level,
+-- and preset gear by anatomy then item level. Group identical stacks without
+-- imposing an alphabetical order on consumables or materials.
 local function planOrder(list,order,scope)
     local rank={}; for i,k in ipairs(order) do rank[k]=i end
-    local items={}; for i,p in ipairs(list) do if p.item then local r=p.item; r.cat=category(r,scope); r.initial=i; items[#items+1]=r end end
-    table.sort(items,function(a,b)
-        if not not a.pin ~= not not b.pin then return a.pin~=nil end
-        local ar,br=rank[a.cat] or 999,rank[b.cat] or 999
-        if ar~=br then return ar<br end
-        local aa,ba=anatomy[a.equip] or 99,anatomy[b.equip] or 99
-        if aa~=ba then return aa<ba end
-        if a.class~=b.class then return a.class<b.class end
-        if a.sub~=b.sub then return a.sub<b.sub end
-        if aa~=99 and a.level~=b.level then return a.level>b.level end
-        if a.name~=b.name then return a.name<b.name end
-        if a.id~=b.id then return a.id<b.id end
-        if a.key~=b.key then return a.key<b.key end
-        if a.count~=b.count then return a.count>b.count end
-        return a.initial<b.initial
+    local groups,at,ordered={},{},{}
+    local function groupFor(r)
+        local cat=category(r,scope)
+        local pinned=not not r.pin
+        local preset=cat=='gear' or cat=='shared' or cat=='DPS' or cat=='Heal' or cat=='Tank' or cat=='PvP'
+        local anatomical=preset and (anatomy[r.equip] or 99) or 0
+        local level=(preset or cat=='othergear') and (r.level or 0) or 0
+        local k=(pinned and '1:' or '0:')..cat..':'..anatomical..':'..level
+        local g=groups[k]
+        if not g then
+            g={rank=rank[cat] or 999,pinned=pinned,anatomical=anatomical,level=level,items={},key=k}
+            groups[k]=g; ordered[#ordered+1]=g
+        end
+        return g
+    end
+    local empty={rank=rank.gap,pinned=false,anatomical=0,level=0,items={},key='empty'}
+    ordered[#ordered+1]=empty
+    for i,p in ipairs(list) do
+        local g=p.item and groupFor(p.item) or empty
+        at[i]=g; g.items[#g.items+1]=i
+    end
+    table.sort(ordered,function(a,b)
+        if a.pinned~=b.pinned then return a.pinned end
+        if a.rank~=b.rank then return a.rank<b.rank end
+        if a.anatomical~=b.anatomical then return a.anatomical<b.anatomical end
+        if a.level~=b.level then return a.level>b.level end
+        return a.key<b.key
     end)
-    local desired={}; local n=0
-    for _,r in ipairs(items) do if r.pin or (rank[r.cat] or 999)<rank.gap then n=n+1; desired[n]=r end end
-    for _=1,#list-#items do n=n+1; desired[n]=false end
-    for _,r in ipairs(items) do if not r.pin and (rank[r.cat] or 999)>rank.gap then n=n+1; desired[n]=r end end
+    local target,desired,used={},{},{}
+    local n=0
+    for _,g in ipairs(ordered) do
+        for _=1,#g.items do n=n+1; target[n]=g end
+    end
+    -- Keep all already-valid positions, including any empty slots in the gap.
+    for i,p in ipairs(list) do
+        if at[i]==target[i] then desired[i]=p.item; used[i]=true end
+    end
+    -- Resolve reciprocal category mismatches first: one direct swap fixes two.
+    for i,p in ipairs(list) do
+        if not used[i] then
+            for _,j in ipairs(target[i].items) do
+                if j~=i and not used[j] and target[j]==at[i] then
+                    desired[i]=list[j].item; desired[j]=p.item; used[i]=true; used[j]=true; break
+                end
+            end
+        end
+    end
+    -- Remaining category cycles: fill targets with unused physical items.
+    local assigned={}
+    for i=1,#list do if used[i] then assigned[i]=true end end
+    for i=1,#list do
+        if not used[i] then
+            for _,j in ipairs(target[i].items) do
+                if not assigned[j] then desired[i]=list[j].item; assigned[j]=true; break end
+            end
+        end
+    end
+    -- Group identical stackable items inside each category/pin block. First
+    -- reserve a contiguous range for each repeated stack type, preferring the
+    -- range that already contains the most of its stacks. Keep singletons in
+    -- their existing positions whenever possible. If fragmentation prevents a
+    -- placement, fall back to stable first-appearance order for that block.
+    local first=1
+    for _,g in ipairs(ordered) do
+        local size=#g.items
+        if g~=empty and size>1 then
+            local kinds,byKey,kindAt={},{},{}
+            for i=first,first+size-1 do
+                local r=desired[i]
+                local k=(r.max or 1)>1 and (r.key..':'..tostring(r.bound)) or nil
+                local kind=k and byKey[k]
+                if not kind then
+                    kind={indices={},first=i}; kinds[#kinds+1]=kind
+                    if k then byKey[k]=kind end
+                end
+                kind.indices[#kind.indices+1]=i; kindAt[i]=kind
+            end
+            local repeated={}
+            for _,kind in ipairs(kinds) do if #kind.indices>1 then repeated[#repeated+1]=kind end end
+            if #repeated>0 then
+                table.sort(repeated,function(a,b)
+                    if #a.indices~=#b.indices then return #a.indices>#b.indices end
+                    return a.first<b.first
+                end)
+                local occupied,placed,failed={},{},false
+                for _,kind in ipairs(repeated) do
+                    local count=#kind.indices
+                    local best,score,distance
+                    for i=first,first+size-count do
+                        local free,hits=true,0
+                        for j=i,i+count-1 do
+                            if occupied[j] then free=false; break end
+                            if kindAt[j]==kind then hits=hits+1 end
+                        end
+                        local dist=math.abs(i-kind.first)
+                        if free and (not best or hits>score or (hits==score and dist<distance)) then best,score,distance=i,hits,dist end
+                    end
+                    if not best then failed=true; break end
+                    for j=best,best+count-1 do occupied[j]=kind end
+                end
+                if failed then
+                    occupied={}; local i=first
+                    for _,kind in ipairs(kinds) do
+                        for _=1,#kind.indices do occupied[i]=kind; i=i+1 end
+                    end
+                else
+                    for _,kind in ipairs(kinds) do
+                        if #kind.indices==1 and not occupied[kind.first] then occupied[kind.first]=kind end
+                    end
+                    local i=first
+                    for _,kind in ipairs(kinds) do
+                        if #kind.indices==1 and occupied[kind.first]~=kind then
+                            while occupied[i] do i=i+1 end
+                            occupied[i]=kind
+                        end
+                    end
+                end
+                -- Keep matching physical copies at the same indices first.
+                local consumed={}
+                for i=first,first+size-1 do
+                    if occupied[i]==kindAt[i] then placed[i]=desired[i]; consumed[i]=true end
+                end
+                for i=first,first+size-1 do
+                    if not placed[i] then
+                        for _,j in ipairs(occupied[i].indices) do
+                            if not consumed[j] then placed[i]=desired[j]; consumed[j]=true; break end
+                        end
+                    end
+                end
+                for i=first,first+size-1 do desired[i]=placed[i] end
+            end
+        end
+        first=first+size
+    end
     return desired
 end
 local function orderEqual(a,b)
@@ -619,7 +758,9 @@ stop=function(reason,completed)
     if not previous.transfer then
         lastSort[previous.scope]={duration=GetTime()-(previous.started or GetTime()),moves=previous.moves,wait=(previous.waitTotal or 0)+(previous.waitSince and GetTime()-previous.waitSince or 0),phase=(previous.bankMove and previous.bankMove.phase) or previous.waitPhase,location=previous.bankMove and (pos(previous.bankMove.src.bag,previous.bankMove.src.slot)..' → '..pos(previous.bankMove.dst.bag,previous.bankMove.dst.slot)),pace=previous.pace,retries=previous.retries,reason=not completed and reason or nil}
     end
-    job=nil; B.sorting(false); if queueUI then queueUI(true) end
+    job=nil; B.sorting(false)
+    if restoreClickShields then restoreClickShields() end
+    if queueUI then queueUI(true) end
     if completed and not previous.transfer then states[previous.scope]='sorted'; dirty[previous.scope]=false end
     if updateSortControls then updateSortControls() end
     msg(reason or T('Rangement terminé.','Sorting complete.'))
@@ -636,7 +777,7 @@ end
 -- Learn an action interval per inventory, not a fixed pause per move.
 -- An API call returning normally is not an acknowledgement.
 local MIN_PACE,MAX_PACE,START_PACE=.015,.8,.06
-local BANK_MIN_PACE,BANK_START_PACE=.12,.15
+local BANK_MIN_PACE,BANK_START_PACE=.015,.12
 local function learn(j,failed)
     if j.transfer then return end
     if failed then
@@ -871,7 +1012,7 @@ local function paintMovePins(m,ap,bp,done)
                 if k==sk or k==dk then
                     local pin=k==sk and a or (k==dk and b or nil)
                     local pinned=not not (pin and lockMatches(pin,itemAt(bag,slot)))
-                    w.lock:SetShown(pinned); w.pinned=pinned; w.click:SetShown(pinned)
+                    w.lock:SetShown(pinned); w.pinned=pinned; w.click:SetShown(job~=nil or pinned)
                 end
             end
         end
@@ -1111,7 +1252,7 @@ start=function(scope,automatic)
     -- Preflight before displaying Tri or claiming the cursor. Use the same
     -- planner/order as the button-state check and permit read-only observation
     -- of temporary server locks for already sorted inventories.
-    local list,err,reagents=snapshot(scope,true,true)
+    local list,err,reagents=snapshot(scope,not automatic and not layoutDirty,true)
     if not list then states[scope]='unknown'; dirty[scope]=false; updateSortControls(); msg(err); return end
     local a,b=partitionState(list,scope),partitionState(reagents or {},scope)
     if a=='sorted' and b=='sorted' then
@@ -1127,7 +1268,7 @@ start=function(scope,automatic)
     local minimum=scope=='bank' and BANK_MIN_PACE or MIN_PACE
     local initial=scope=='bank' and BANK_START_PACE or START_PACE
     local pace=math.max(minimum,math.min(MAX_PACE,tonumber(cfg.adaptiveSpeed[scope]) or initial))
-    job={pace=pace,good=math.max(0,math.min(9,tonumber(cfg.adaptiveGood[scope]) or 0)),retries=0,scope=scope,list=list,reagents=reagents and #reagents>0 and reagents or nil,parts=parts,maxMoves=maxMoves,started=GetTime(),moves=0}; B.sorting(true); clearHoverForSort(); hideLockClicks(); if updateSortControls then updateSortControls() end; step(job)
+    job={pace=pace,good=math.max(0,math.min(9,tonumber(cfg.adaptiveGood[scope]) or 0)),retries=0,scope=scope,list=list,reagents=reagents and #reagents>0 and reagents or nil,parts=parts,maxMoves=maxMoves,started=GetTime(),moves=0}; autoPending=false; B.sorting(true); clearHoverForSort(); refreshBusyShields(); if updateSortControls then updateSortControls() end; step(job)
 end
 SS.TransferSet=function(role,direction)
     if not cfg or job or (direction~='withdraw' and direction~='deposit') then return end
@@ -1140,7 +1281,7 @@ SS.TransferSet=function(role,direction)
     autoPending=false
     if options and options:IsShown() then options:Hide() end
     job={scope='bank',transfer=t,list={},moves=0}
-    B.sorting(true); clearHoverForSort(); hideLockClicks(); if updateSortControls then updateSortControls() end
+    B.sorting(true); clearHoverForSort(); refreshBusyShields(); if updateSortControls then updateSortControls() end
     step(job)
 end
 -- Hover: highlight the union of all matching sets, including alternatives.
@@ -1193,7 +1334,7 @@ local function altLockActive()
 end
 hideLockClicks=function()
     altClicksActive=false
-    for _,w in pairs(visibleSlots) do w.click:SetShown(w.pinned or false) end
+    for _,w in pairs(visibleSlots) do w.click:SetShown(job~=nil or w.pinned or false) end
 end
 local function togglePin(b,s)
     if not cfg or job or InCombatLockdown() or GetCursorInfo() then return end
@@ -1264,6 +1405,7 @@ local function createWidget(f)
     click:SetScript('OnDragStart',function(self) handle(self,'LeftButton',true) end)
     click:SetScript('OnReceiveDrag',function(self) if GetCursorInfo() then handle(self,'LeftButton',true) end end)
     click:SetScript('OnEnter',function(self)
+        if job then return end
         local b,s=B.buttonPos(f,validBags()); if not b then return end
         GameTooltip:SetOwner(self,'ANCHOR_RIGHT'); safe(GameTooltip.SetBagItem,GameTooltip,b,s); if not GameTooltip:IsShown() then GameTooltip:Show() end
         if IsShiftKeyDown and IsShiftKeyDown() then safe(GameTooltip_ShowCompareItem,GameTooltip) end
@@ -1277,6 +1419,7 @@ local function createWidget(f)
     end)
     f:HookScript('OnLeave',function(self) clearHover(self) end)
     f:HookScript('OnHide',function(self) w.click:Hide(); clearHover(self) end)
+    f:HookScript('OnShow',function() if job then w.click:Show() end end)
     return w
 end
 local function equippedItem(slot)
@@ -1451,7 +1594,10 @@ updateSortState=function()
     for f,w in pairs(visibleSlots) do if f:IsVisible() then visible[w.scope]=true end end
     -- Also detect the combined backpack on an empty inventory.
     if ContainerFrameCombinedBags and ContainerFrameCombinedBags:IsVisible() then visible.bags=true end
-    if visible.bags and not bagsVisible then autoPending=cfg.autoOpen and true or false end
+    if visible.bags and not bagsVisible then
+        autoPending=cfg.autoOpen and true or false
+        autoReadyAt=GetTime()+.20
+    end
     if not visible.bags then autoPending=false end
     bagsVisible=visible.bags
     local interested={}
@@ -1466,18 +1612,28 @@ updateSortState=function()
     end
     updateSortControls()
     if autoPending then
-        -- One attempt per opening. Unknown/loading is retried only by an
-        -- actual relevant item-data event or inventory update, never polling.
-        local state=states.bags
+        local remaining=autoReadyAt-GetTime()
+        if remaining>0 then
+            if not autoWake then
+                autoWake=true
+                C_Timer.After(remaining+.01,function()
+                    autoWake=false
+                    if autoPending then queueUI(false) end
+                end)
+            end
+            return
+        end
+        -- Use a fresh complete layout, not the cached early-opening widgets.
+        -- No recurring timer for unknown item data: retry on actual events.
+        local state=inspectSortState('bags',false)
+        states.bags=state; dirty.bags=false; updateSortControls()
         if state~='unknown' then
             autoPending=false
             if state=='needed' and cfg.autoOpen and visible.bags and scopeAllowed('bags') then start('bags',true) end
         end
     end
 end
-refreshUI=function()
-    if not cfg or job or InCombatLockdown() then return end
-    if layoutDirty then
+local function rebuildVisibleSlots()
         layoutDirty=false
         local nextSlots={}
         visitButtons(function(f,b,slot,scope)
@@ -1489,8 +1645,35 @@ refreshUI=function()
             if not nextSlots[f] then w.pinned=false; w.lock:Hide(); w.click:Hide(); w.glow:Hide() end
         end
         visibleSlots=nextSlots
-        discoverSort(); hookLayouts(); hookEquipped()
+        discoverSort(); hookLayouts()
+end
+refreshBusyShields=function()
+    if not job or InCombatLockdown() then return end
+    rebuildVisibleSlots()
+    altClicksActive=false
+    for f,w in pairs(visibleSlots) do w.click:SetShown(f:IsVisible()) end
+    refreshVendorGuard()
+    updateSortControls()
+end
+restoreClickShields=function()
+    -- Release ordinary slots synchronously, including on an aborted job.
+    -- Reconcile any interrupted movement before restoring ordinary protection.
+    if not GetCursorInfo() then reconcileLocks() end
+    altClicksActive=false
+    local valid=validBags()
+    for f,w in pairs(visibleSlots) do
+        local pinned=false
+        if f:IsVisible() and w.bag and w.slot then
+            local b,slot=B.buttonPos(f,valid)
+            if b then pinned=not not isPinned(b,slot,itemAt(b,slot)) end
+        end
+        w.pinned=pinned; w.lock:SetShown(pinned); w.click:SetShown(pinned)
     end
+    refreshVendorGuard()
+end
+refreshUI=function()
+    if not cfg or job or InCombatLockdown() then return end
+    if layoutDirty then rebuildVisibleSlots(); hookEquipped() end
     reconcileLocks()
     local cursor=GetCursorInfo()
     local alt=not cursor and altLockActive()
@@ -1603,10 +1786,23 @@ SlashCmdList.SMARTSORT=function(arg)
     elseif arg=='stop' then stop(T('Rangement arrêté.','Sorting stopped.'))
     else openOptions(B.bankOpen() and 'bank' or 'bags') end
 end
-local queued=false
+local queued,busyLayoutQueued=false,false
 queueUI=function(layout)
-    if layout==true then layoutDirty=true; invalidateSortState() end
-    if job or queued then return end; queued=true
+    if layout==true then
+        layoutDirty=true; invalidateSortState()
+        if autoPending then autoReadyAt=GetTime()+.20 end
+    end
+    if job then
+        if layout==true and not busyLayoutQueued then
+            busyLayoutQueued=true
+            C_Timer.After(0,function()
+                busyLayoutQueued=false
+                if job and layoutDirty then refreshBusyShields() end
+            end)
+        end
+        return
+    end
+    if queued then return end; queued=true
     C_Timer.After(.25,function() queued=false; refreshUI() end)
 end
 SS.SortInventoryRefreshed=function() invalidateSortState(); if cfg then queueUI(false) end end
@@ -1638,7 +1834,8 @@ events:SetScript('OnEvent',function(_,event,arg,success)
         clearHover(); hideLockClicks(); if options then options:Hide() end
     elseif event=='MODIFIER_STATE_CHANGED' then
         -- Modifier transitions must be synchronous so the very next click is correct.
-        if job or InCombatLockdown() or GetCursorInfo() then hideLockClicks()
+        if job then return end
+        if InCombatLockdown() or GetCursorInfo() then hideLockClicks()
         elseif altLockActive() or altClicksActive then refreshUI() end
     elseif event=='CURSOR_CHANGED' then
         if job then if job.waiting then scheduleStep(job,true) end; return end
@@ -1654,4 +1851,4 @@ events:SetScript('OnEvent',function(_,event,arg,success)
     end
 end)
 -- Expose pure helpers only to an opt-in test harness, never as gameplay globals.
-if SS.SmartSortTest then SS.SmartSortTest({planMerge=planMerge,planOrder=planOrder,nextSwap=nextSwap,equal=equal,category=category,init=init,defaults=defaults,bankBegin=bankBegin,bankAdvance=bankAdvance,step=step,start=start,snapshot=snapshot,discoverSort=discoverSort,sortButtons=sortButtons,scopeAllowed=scopeAllowed,eligible=eligible, membership=membership, virtualMembership=virtualMembership, widgets=widgets, virtualGlows=virtualGlows, reconcileLocks=reconcileLocks, observePickup=observePickup, protectDelete=protectDelete, isPinned=isPinned,inspectSortState=inspectSortState,updateSortState=updateSortState,invalidateSortState=invalidateSortState,states=states,transferPlan=transferPlan,attachSort=attachSort,createWidget=createWidget,positionSortIndicator=positionSortIndicator,stop=stop,updateSortControls=updateSortControls,nextDelay=nextDelay,lastSort=lastSort,job=function() return job end}) end
+if SS.SmartSortTest then SS.SmartSortTest({planMerge=planMerge,planOrder=planOrder,nextSwap=nextSwap,equal=equal,category=category,init=init,defaults=defaults,bankBegin=bankBegin,bankAdvance=bankAdvance,step=step,start=start,snapshot=snapshot,discoverSort=discoverSort,sortButtons=sortButtons,scopeAllowed=scopeAllowed,eligible=eligible, membership=membership, virtualMembership=virtualMembership, widgets=widgets, virtualGlows=virtualGlows, reconcileLocks=reconcileLocks, observePickup=observePickup, protectDelete=protectDelete, isPinned=isPinned,inspectSortState=inspectSortState,updateSortState=updateSortState,invalidateSortState=invalidateSortState,states=states,transferPlan=transferPlan,attachSort=attachSort,createWidget=createWidget,positionSortIndicator=positionSortIndicator,stop=stop,updateSortControls=updateSortControls,nextDelay=nextDelay,lastSort=lastSort,job=function() return job end,refreshUI=refreshUI,refreshBusyShields=refreshBusyShields,restoreClickShields=restoreClickShields,queueUI=queueUI}) end
