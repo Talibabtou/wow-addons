@@ -33,6 +33,8 @@ local virtualGlows=setmetatable({},{__mode='k'})
 local equippedGlows=setmetatable({},{__mode='k'})
 local cacheGlows=setmetatable({},{__mode='k'})
 local refreshHover
+local scheduleStep, step
+local lastSort={}
 local equippedNames={[1]='Head',[2]='Neck',[3]='Shoulder',[15]='Back',[5]='Chest',[9]='Wrist',[10]='Hands',[6]='Waist',[7]='Legs',[8]='Feet',[11]='Finger0',[12]='Finger1',[13]='Trinket0',[14]='Trinket1',[16]='MainHand',[17]='SecondaryHand',[18]='Ranged'}
 local function copy(a) local b={} for i,v in ipairs(a) do b[i]=v end return b end
 local function init()
@@ -49,6 +51,8 @@ local function init()
     end
     if cfg.merge==nil then cfg.merge=true end
     if cfg.autoOpen==nil then cfg.autoOpen=false end
+    cfg.adaptiveSpeed=type(cfg.adaptiveSpeed)=='table' and cfg.adaptiveSpeed or {}
+    cfg.adaptiveGood=type(cfg.adaptiveGood)=='table' and cfg.adaptiveGood or {}
 end
 local function itemAt(b,s)
     local info=safe(C.GetContainerItemInfo,b,s)
@@ -237,6 +241,41 @@ local function membership(r)
     return found
 end
 local function countRoles(m) local n,last=0; for _,r in ipairs(B.roles) do if m[r] then n=n+1; last=r end end; return n,last end
+
+local setTooltipCache={}
+local function itemName(r)
+    return r and r.link and r.link:match('|h%[(.-)%]|h') or nil
+end
+local function setMembers(r)
+    local found={}
+    if not r or not r.link or not C_TooltipInfo or not C_TooltipInfo.GetHyperlink then return found end
+    local k=B.key(r.link) or r.link
+    local cached=setTooltipCache[k]
+    if cached~=nil then return cached end
+    local ok,data=pcall(C_TooltipInfo.GetHyperlink,r.link)
+    if not ok or type(data)~='table' or type(data.lines)~='table' then setTooltipCache[k]=found; return found end
+    local active=false
+    for _,line in ipairs(data.lines) do
+        local raw=(line.leftText or ''):gsub('|c%x%x%x%x%x%x%x%x',''):gsub('|r','')
+        raw=raw:gsub('^%s+',''):gsub('%s+$','')
+        if raw:match('%(%d+/%d+%)$') then
+            active=true
+        elseif active then
+            if raw=='' then break end
+            if raw:match('^%(%d+%)') or raw:match('^%d+%s+Ensemble') or raw:match('^Set%s*:%s*') then break end
+            found[raw]=true
+        end
+    end
+    local name=itemName(r)
+    if name then found[name]=true end
+    setTooltipCache[k]=found
+    return found
+end
+local function sameSetPiece(members,r)
+    if not members or not next(members) or not r then return false end
+    local n=itemName(r)
+    return n and members[n] or false
+end
 local permanentIDs={[6948]=true,[11000]=true,[17690]=true,[18250]=true}
 local toolIDs={[2901]=true,[7005]=true,[5956]=true,[6218]=true,[6339]=true,[11130]=true,[11145]=true,[16207]=true,[4470]=true,[6256]=true,[6365]=true,[6366]=true,[6367]=true,[12225]=true,[19022]=true,[19970]=true,[19972]=true}
 local function category(r,scope)
@@ -289,8 +328,11 @@ local function scopeAllowed(scope, ownCursor)
         if bt and bt~=Enum.BankType.Character then return false,T('Banque personnelle uniquement.','Personal bank only.') end
     end
     if GetCursorInfo() and not ownCursor then return false,T('Libère le curseur.','Clear the cursor.') end
-    if MerchantFrame and MerchantFrame:IsShown() or MailFrame and MailFrame:IsShown() or TradeFrame and TradeFrame:IsShown() or AuctionHouseFrame and AuctionHouseFrame:IsShown() then
-        return false,T('Ferme le marchand, courrier, échange ou hôtel des ventes.','Close merchant, mail, trade or auction house.')
+    if MailFrame and MailFrame:IsShown() or TradeFrame and TradeFrame:IsShown() then
+        return false,T('Ferme le courrier ou l’échange.','Close mail or trade.')
+    end
+    if scope=='bank' and (MerchantFrame and MerchantFrame:IsShown() or AuctionHouseFrame and AuctionHouseFrame:IsShown()) then
+        return false,T('Ferme le marchand ou l’hôtel des ventes.','Close merchant or auction house.')
     end
     return true
 end
@@ -311,7 +353,7 @@ local function eligible(b,scope)
     if Enum and Enum.BagSlotFlags and Enum.BagSlotFlags.DisableAutoSort and safe(C.GetBagSlotFlag,b,Enum.BagSlotFlags.DisableAutoSort) then return false end
     return true,n
 end
-local function snapshot(scope,cachedLayout)
+local function snapshot(scope,cachedLayout,readOnly)
     local list,reagents,coords={},{},{}
     local function coord(f,b,s,sc)
         if sc==scope then local x,y=f:GetCenter(); if x and y then local scale=f:GetEffectiveScale(); coords[pos(b,s)]={x=x*scale,y=y*scale} end end
@@ -328,7 +370,7 @@ local function snapshot(scope,cachedLayout)
         if ok then for s=1,n do
             local r,err=itemAt(b,s)
             if err then return nil,T('Données d’objet en cours de chargement. Réessaie.','Item data loading. Try again.') end
-            if r and r.locked then return nil,T('Un objet est occupé par le jeu. Réessaie.','An item is busy. Try again.') end
+            if r and r.locked and not readOnly then return nil,T('Un objet est occupé par le jeu. Réessaie.','An item is busy. Try again.') end
             if r then
                 if not metadata(r) then return nil,T('Données d’objet en cours de chargement. Réessaie.','Item data loading. Try again.') end
                 r.pin=isPinned(b,s,r) and cfg.locks[pos(b,s)] or nil
@@ -355,16 +397,21 @@ local function snapshot(scope,cachedLayout)
     return list,nil,reagents
 end
 -- Pure deterministic planner: merge first, then build desired slot order. No game calls.
-local function planMerge(list)
+local function planMerge(list,available)
+    local blocked=false
     for i,d in ipairs(list) do
         local a=d.item
         if a and not a.pin and a.max>1 and a.count<a.max then
             for j=i+1,#list do
                 local b=list[j].item
-                if b and not b.pin and b.max>1 and b.count<b.max and identity(a,b,true) then return j,i,math.min(a.max-a.count,b.count) end
+                if b and not b.pin and b.max>1 and b.count<b.max and identity(a,b,true) then
+                    if not available or (available(d) and available(list[j])) then return j,i,math.min(a.max-a.count,b.count) end
+                    blocked=true
+                end
             end
         end
     end
+    return nil,nil,nil,blocked
 end
 local function planOrder(list,order,scope)
     local rank={}; for i,k in ipairs(order) do rank[k]=i end
@@ -397,18 +444,20 @@ local function orderEqual(a,b)
 end
 -- Fill final item destinations, never walk empty slots forward one by one.
 -- Prefer direct moves into an empty final destination, then resolve occupied cycles.
-local function nextSwap(list,desired)
-    local swapSrc,swapDst,missing
+local function nextSwap(list,desired,available)
+    local swapSrc,swapDst,missing,blocked
     for i,p in ipairs(list) do
         local target=desired[i]
         if target and not orderEqual(p.item,target) then
-            local source
+            local source,found
             for j,q in ipairs(list) do
                 if j~=i and orderEqual(q.item,target) and not orderEqual(q.item,desired[j]) then
-                    source=j; break
+                    found=true
+                    if not available or (available(p) and available(q)) then source=j; break end
                 end
             end
-            if not source then missing=true
+            if not found then missing=true
+            elseif not source then blocked=true
             elseif not p.item then return source,i
             elseif not swapSrc then swapSrc,swapDst=source,i end
         end
@@ -417,11 +466,18 @@ local function nextSwap(list,desired)
     if swapSrc then
         local a,b=list[swapSrc].item,list[swapDst].item
         if a and b and identity(a,b,true) and (a.max>1 or b.max>1) and (a.pin or b.pin) and (a.count<a.max and b.count<b.max) then
-            for i,p in ipairs(list) do if not p.item then return swapDst,i end end
-            return nil,nil,'protected-stacks'
+            local hasEmpty=false
+            for i,p in ipairs(list) do
+                if not p.item then
+                    hasEmpty=true
+                    if not available or available(p) then return swapDst,i end
+                end
+            end
+            return nil,nil,hasEmpty and 'wait' or 'protected-stacks'
         end
         return swapSrc,swapDst
     end
+    if blocked then return nil,nil,'wait' end
     for i,p in ipairs(list) do
         if not orderEqual(p.item,desired[i]) then return nil,nil,'inconsistent' end
     end
@@ -436,7 +492,7 @@ local function partitionState(list,scope)
 end
 local function inspectSortState(scope,cachedLayout)
     if not scopeAllowed(scope) then return 'unavailable' end
-    local list,_,reagents=snapshot(scope,cachedLayout)
+    local list,_,reagents=snapshot(scope,cachedLayout,true)
     if not list then return 'unknown' end
     local a,b=partitionState(list,scope),partitionState(reagents or {},scope)
     if a=='unknown' or b=='unknown' then return 'unknown' end
@@ -451,9 +507,9 @@ local function cursorMatches(r)
     local typ,id,link=GetCursorInfo()
     return typ=='item' and (B.key(link)==r.key or (not link and id==r.id))
 end
-local function sameSlot(p,expected,strict)
+local function sameSlot(p,expected,strict,allowLocked)
     local r,err=itemAt(p.bag,p.slot)
-    if err or r and r.locked then return false end
+    if err or (r and r.locked and not allowLocked) then return false end
     if r and expected and expected.guid and (strict or expected.pin) and r.guid~=expected.guid then return false end
     return equal(r,expected)
 end
@@ -461,7 +517,7 @@ local function pickup(p) return pcall(C.PickupContainerItem,p.bag,p.slot) end
 local function recover(r)
     if r and cursorMatches(r) then pcall(ClearCursor) end
 end
-stop=function(reason)
+stop=function(reason,completed)
     if not job then return end
     local previous=job
     if previous.bankMove then
@@ -480,20 +536,96 @@ stop=function(reason)
         local t=previous.transfer
         GV.SetTransferStatus(t.role,T('Arrêt ','Stopped ')..previous.moves..'/'..#t.plan,reason,true)
     end
-    job=nil; B.sorting(false); invalidateSortState(); if updateSortControls then updateSortControls() end; if queueUI then queueUI(true) end
+    if not previous.transfer then
+        lastSort[previous.scope]={duration=GetTime()-(previous.started or GetTime()),moves=previous.moves,wait=(previous.waitTotal or 0)+(previous.waitSince and GetTime()-previous.waitSince or 0),phase=previous.waitPhase,pace=previous.pace,retries=previous.retries,reason=not completed and reason or nil}
+    end
+    job=nil; B.sorting(false); if queueUI then queueUI(true) end
+    if completed and not previous.transfer then states[previous.scope]='sorted'; dirty[previous.scope]=false end
+    if updateSortControls then updateSortControls() end
     msg(reason or T('Rangement terminé.','Sorting complete.'))
 end
 -- Bank slots may remain locked or report the old state until a server reply.
--- Keep the transaction alive and issue each cursor action exactly once. Never
--- repeat a pickup merely because its acknowledgement has not arrived.
+-- Keep the transaction alive until cursor/contents acknowledge the action.
+-- Retry a drop only after an observed lock clears with no observable effect.
 local BANK_TIMEOUT=12
-local function bankAdvance(j)
+local function busySlot(p)
+    if not p then return false end
+    local r,err=itemAt(p.bag,p.slot)
+    return err or (r and r.locked) or false
+end
+-- Learn an action interval per inventory, not a fixed pause per move.
+-- An API call returning normally is not an acknowledgement.
+local MIN_PACE,MAX_PACE,START_PACE=.015,.8,.06
+local function learn(j,failed)
+    if j.transfer then return end
+    if failed then
+        j.pace=math.min(MAX_PACE,math.max(j.pace*1.6,j.pace+.035))
+        j.good=0; j.retries=(j.retries or 0)+1
+    else
+        j.good=(j.good or 0)+1
+        if j.good>=10 then j.pace=math.max(MIN_PACE,j.pace*.85); j.good=0 end
+    end
+    cfg.adaptiveSpeed[j.scope]=j.pace
+    cfg.adaptiveGood[j.scope]=j.good
+end
+local function paceReady(j)
+    return j.transfer or GetTime()>=(j.nextActionAt or 0)-.00001
+end
+local function unchanged(m,a)
+    if a.carried then
+        if not cursorMatches(a.carried) then return false end
+    elseif GetCursorInfo() then return false end
+    return sameSlot(m.src,a.src,true,true) and sameSlot(m.dst,a.dst,true,true)
+end
+local function issue(j,m,slot,carried,fn)
+    if j.transfer then return fn() end
+    local src,se=itemAt(m.src.bag,m.src.slot)
+    local dst,de=itemAt(m.dst.bag,m.dst.slot)
+    if se or de or src==nil or dst==nil then return false end
+    local now=GetTime()
+    m.action={slot=slot,carried=carried,src=src,dst=dst,fn=fn,at=now,tries=1}
+    j.nextActionAt=now+j.pace
+    -- pcall success alone does not mean the client accepted the operation.
+    return fn()
+end
+local function checkAction(j,m)
+    local a=m.action
+    if not a then return 'ok' end
+    -- A changed cursor or slot means we must never replay this action.
+    -- Let the normal phase machine validate the resulting contents.
+    local src,se=itemAt(m.src.bag,m.src.slot)
+    local dst,de=itemAt(m.dst.bag,m.dst.slot)
+    if se or de or src==nil or dst==nil then return 'wait' end
+    if not unchanged(m,a) then
+        m.action=nil; learn(j,false); return 'ok'
+    end
+    local now=GetTime()
+    if now-a.at<math.max(.25,j.pace*2) then return 'wait' end
+    -- A pending lock may indicate an accepted asynchronous call. Wait for
+    -- both slots to settle before treating an unchanged action as refused.
+    if not a.slowed then
+        learn(j,true); a.slowed=true
+        j.nextActionAt=math.max(j.nextActionAt or 0,now+j.pace)
+    end
+    if busySlot(m.src) or busySlot(m.dst) or not paceReady(j) then return 'wait' end
+    if a.tries>=7 then return 'refused' end
+    if not unchanged(m,a) then m.action=nil; return 'ok' end
+    a.at=now; a.tries=a.tries+1; a.slowed=nil
+    j.nextActionAt=now+j.pace
+    if not a.fn() then return 'refused' end
+    return 'wait'
+end
+local function advancePhase(j)
     local m=j.bankMove
     if not m then return 'done' end
     local function phase(nextPhase,owned)
-        m.phase=nextPhase; m.owned=owned; m.deadline=GetTime()+BANK_TIMEOUT
+        m.phase=nextPhase; m.owned=owned; m.phaseStarted=GetTime(); m.deadline=m.phaseStarted+BANK_TIMEOUT
     end
     if GetTime()>m.deadline then return 'timeout' end
+    if not j.transfer then
+        local result=checkAction(j,m)
+        if result~='ok' then return result end
+    end
     if m.phase=='ready' then
         if GetCursorInfo() then return 'changed' end
         if not sameSlot(m.src,m.a,j.transfer) or not sameSlot(m.dst,m.b,j.transfer) then
@@ -510,21 +642,27 @@ local function bankAdvance(j)
             if (isPinned(m.src.bag,m.src.slot,m.a) and cfg.locks[pos(m.src.bag,m.src.slot)] or nil)~=m.a.pin then return 'changed' end
             if (isPinned(m.dst.bag,m.dst.slot,m.b) and cfg.locks[pos(m.dst.bag,m.dst.slot)] or nil)~=(m.b and m.b.pin or nil) then return 'changed' end
         end
+        if not paceReady(j) then return 'wait' end
         phase('picked',m.a)
-        if m.amount and m.amount<m.a.count then
-            if not C.SplitContainerItem or not pcall(C.SplitContainerItem,m.src.bag,m.src.slot,m.amount) then return 'refused' end
-        elseif not pickup(m.src) then return 'refused' end
+        if not issue(j,m,m.src,nil,function()
+            if m.amount and m.amount<m.a.count then
+                return C.SplitContainerItem and pcall(C.SplitContainerItem,m.src.bag,m.src.slot,m.amount)
+            end
+            return pickup(m.src)
+        end) then return 'refused' end
     elseif m.phase=='picked' then
-        if not cursorMatches(m.a) then return GetCursorInfo() and 'changed' or 'wait' end
-        if not sameSlot(m.dst,m.b,j.transfer) then
+        if not cursorMatches(m.a) then
+            if GetCursorInfo() then return 'changed' end
+            return 'wait'
+        end
+        if not sameSlot(m.dst,m.b,j.transfer,not j.transfer) then
             local b,err=itemAt(m.dst.bag,m.dst.slot)
             if err or (b and b.locked) then return 'wait' end
             return 'changed'
         end
-        -- For a swap the destination item will be on the cursor; for an empty
-        -- destination or a merge the cursor will become empty.
+        if not paceReady(j) then return 'wait' end
         phase(m.b and not m.amount and 'swapped' or 'placed',m.a)
-        if not pickup(m.dst) then return 'refused' end
+        if not issue(j,m,m.dst,m.a,function() return pickup(m.dst) end) then return 'refused' end
         if m.phase=='swapped' and cursorMatches(m.b) then m.owned=m.b end
     elseif m.phase=='swapped' then
         if not cursorMatches(m.b) then
@@ -532,18 +670,24 @@ local function bankAdvance(j)
             return 'wait'
         end
         m.owned=m.b
-        -- Both ends must acknowledge the swap before returning the displaced
-        -- item. In particular the empty source may still be busy server-side.
-        if not sameSlot(m.src,false) or not sameSlot(m.dst,m.a,not not m.a.pin) then return 'wait' end
+        -- Visible contents, not a lingering lock on the other slot, are the
+        -- prerequisite for returning the displaced item to the empty source.
+        if not sameSlot(m.src,false,false,not j.transfer) or not sameSlot(m.dst,m.a,not not m.a.pin,not j.transfer) then return 'wait' end
+        if not paceReady(j) then return 'wait' end
         phase('placed',m.b)
-        if not pickup(m.src) then return 'refused' end
+        if not issue(j,m,m.src,m.b,function() return pickup(m.src) end) then return 'refused' end
     elseif m.phase=='placed' then
         if GetCursorInfo() then
             if not m.owned or not cursorMatches(m.owned) then return 'changed' end
             return 'wait'
         end
         m.owned=nil
-        if sameSlot(m.src,m.ea,j.transfer) and sameSlot(m.dst,m.eb,j.transfer) then
+        local settled=sameSlot(m.src,m.ea,j.transfer,not j.transfer) and sameSlot(m.dst,m.eb,j.transfer,not j.transfer)
+        -- The cursor is empty and both exact resulting contents are visible.
+        -- A lingering lock flag is not an outstanding cursor operation. Leave
+        -- those slots alone until unlocked; the scheduler may use other slots.
+        -- Transfers retain the old stricter acknowledgement rule.
+        if settled then
             if not m.amount then
                 local sk,dk=pos(m.src.bag,m.src.slot),pos(m.dst.bag,m.dst.slot)
                 local ap,bp=cfg.locks[sk],cfg.locks[dk]
@@ -558,10 +702,64 @@ local function bankAdvance(j)
                 end
                 land(sk,bp,m.src); land(dk,ap,m.dst)
             end
-            m.src.item=m.ea; m.dst.item=m.eb; j.bankMove=nil; j.moves=j.moves+1
+            m.src.item=m.ea; m.dst.item=m.eb
+            if not j.transfer then
+                j.emptyGuards=j.emptyGuards or {}
+                j.emptyGuards[m.src]=nil; j.emptyGuards[m.dst]=nil
+                if not m.ea and m.eb then j.emptyGuards[m.src]=m.dst end
+                if not m.eb and m.ea then j.emptyGuards[m.dst]=m.src end
+            end
+            j.bankMove=nil; j.moves=j.moves+1
             return 'done'
         end
         return 'wait'
+    end
+    return 'wait'
+end
+-- A synchronous pickup/drop should finish in the same frame. Only yield
+-- when the actual cursor or slot state is awaiting acknowledgement.
+-- Paint only the two slots involved in the current transaction. Saved pins
+-- still move exclusively on acknowledgement; this is a visual preview.
+local function paintMovePins(m,ap,bp,done)
+    if not ap and not bp then return end
+    local sk,dk=pos(m.src.bag,m.src.slot),pos(m.dst.bag,m.dst.slot)
+    local a,b
+    if done then a,b=cfg.locks[sk],cfg.locks[dk]
+    elseif m.phase=='ready' or m.phase=='picked' then a,b=ap,bp
+    elseif m.phase=='swapped' then b=ap
+    elseif m.phase=='placed' then a,b=bp,ap end
+    if m.action and unchanged(m,m.action) then
+        if m.phase=='picked' then a,b=ap,bp
+        elseif m.phase=='swapped' then a,b=nil,bp
+        elseif m.phase=='placed' and m.b and not m.amount then a,b=nil,ap
+        elseif m.phase=='placed' then a,b=nil,bp end
+    end
+    local valid=validBags()
+    for f,w in pairs(visibleSlots) do
+        if f:IsVisible() then
+            local bag,slot=B.buttonPos(f,valid)
+            if bag and slot then
+                local k=pos(bag,slot)
+                if k==sk or k==dk then
+                    local pin=k==sk and a or (k==dk and b or nil)
+                    local pinned=not not (pin and lockMatches(pin,itemAt(bag,slot)))
+                    w.lock:SetShown(pinned); w.pinned=pinned; w.click:SetShown(pinned)
+                end
+            end
+        end
+    end
+end
+local function bankAdvance(j)
+    for _=1,4 do
+        local m=j.bankMove
+        if not m then return 'done' end
+        local previous=m.phase
+        local ap=cfg.locks[pos(m.src.bag,m.src.slot)]
+        local bp=cfg.locks[pos(m.dst.bag,m.dst.slot)]
+        local result=advancePhase(j)
+        if not m.amount then paintMovePins(m,ap,bp,result=='done') end
+        if result~='wait' then return result end
+        if m.phase==previous then return 'wait' end
     end
     return 'wait'
 end
@@ -652,56 +850,146 @@ local function transferNext(j)
     if result~='wait' and result~='done' then stop(bankFailure(result)); return end
     if GV.SetTransferStatus then GV.SetTransferStatus(t.role,j.moves..'/'..#t.plan,T('Transfert en cours.','Transfer in progress.'),false) end
 end
-local function step(j)
+local function nextDelay(j)
+    if not j.waiting then return 0 end
+    if j.transfer then return .08 end
+    local m=j.bankMove
+    if m and not m.action and (j.nextActionAt or 0)>GetTime() then
+        return math.max(.015,math.min(.1,j.nextActionAt-GetTime()))
+    end
+    return .03
+end
+local function markWait(j,phase)
+    if not j.waitSince then j.waitSince=GetTime() end
+    j.waitPhase=phase; j.waiting=true
+end
+local function endWait(j)
+    if j.waitSince then j.waitTotal=(j.waitTotal or 0)+GetTime()-j.waitSince end
+    j.waitSince=nil; j.waiting=false
+end
+scheduleStep=function(j,immediate)
+    if job~=j then return end
+    if j.inBurst and not j.waiting then j.continueBurst=true; return end
+    local delay=immediate and 0 or nextDelay(j)
+    if j.scheduled and (j.scheduled.delay==0 or delay~=0) then return end
+    local ticket={delay=delay}; j.scheduled=ticket
+    C_Timer.After(delay,function()
+        if job~=j or j.scheduled~=ticket then return end
+        j.scheduled=nil; step(j)
+    end)
+end
+local function availableNow(j)
+    local checked={}
+    local guards=j.emptyGuards or {}
+    local function available(p)
+        if checked[p]~=nil then return checked[p] end
+        checked[p]=false
+        -- Do not infer that an empty slot is unusable from its partner's
+        -- lock. Try the drop and use that lock only as a fallback retry hint.
+        local partner=guards[p]
+        if partner and not busySlot(partner) then guards[p]=nil end
+        checked[p]=sameSlot(p,p.item) and true or false
+        if checked[p] then
+            for empty,other in pairs(guards) do if other==p then guards[empty]=nil end end
+        end
+        return checked[p]
+    end
+    return available
+end
+local function allContentsMatch(j)
+    for _,part in ipairs(j.parts or {j.list}) do
+        for _,p in ipairs(part) do if not sameSlot(p,p.item,false,true) then return false end end
+    end
+    return not GetCursorInfo()
+end
+local function stepOnce(j)
     if job~=j then return end
     local ok,reason=scopeAllowed(j.scope,j.bankMove and j.bankMove.owned)
     if not ok then stop(T('Rangement interrompu : ','Sorting stopped: ')..reason); return end
     if j.bankMove then
         local result=bankAdvance(j)
-        if result=='wait' then C_Timer.After(.15,function() step(j) end); return end
-        if result~='done' then stop(bankFailure(result)); return end
+        if result=='wait' then markWait(j,j.bankMove.phase); scheduleStep(j); return end
+        if result~='done' then endWait(j); stop(bankFailure(result)); return end
+        endWait(j)
     end
     if j.transfer then
         transferNext(j)
-        if job==j then C_Timer.After(.15,function() step(j) end) end
+        if job==j then
+            if j.bankMove then markWait(j,j.bankMove.phase) end
+            scheduleStep(j)
+        end
         return
     end
-    if j.moves>math.max(100,#j.list*4) then stop(T('Limite de déplacements atteinte.','Move limit reached.')); return end
-    local si,di,amount
-    if not j.desired and cfg.merge then si,di,amount=planMerge(j.list) end
-    if not si then
+    if j.moves>(j.maxMoves or math.max(100,#j.list*4)) then stop(T('Limite de déplacements atteinte.','Move limit reached.')); return end
+    local si,di,amount,blocked
+    local available=availableNow(j)
+    if not j.desired and cfg.merge then si,di,amount,blocked=planMerge(j.list,available) end
+    if not si and not blocked then
         if not j.desired then j.desired=planOrder(j.list,cfg[j.scope],j.scope) end
-        local err; si,di,err=nextSwap(j.list,j.desired)
-        if err then stop(T('Inventaire modifié. Relance le rangement.','Inventory changed. Run sorting again.')); return end
-        if not si then
-            for _,p in ipairs(j.list) do if not sameSlot(p,p.item) then stop(T('Inventaire modifié. Relance le rangement.','Inventory changed. Run sorting again.')); return end end
+        local err; si,di,err=nextSwap(j.list,j.desired,available)
+        if err=='wait' then blocked=true
+        elseif err then endWait(j); stop(T('Inventaire modifié ou piles protégées.','Inventory changed or protected stacks.')); return end
+        if not si and not blocked then
+            endWait(j)
             if j.reagents then
-                -- Keep one continuous sorting session and reuse the proven bag
-                -- engine, with a fresh plan confined to the reagent bag.
-                j.list=j.reagents; j.reagents=nil; j.desired=nil; j.moves=0
-                C_Timer.After(.12,function() step(j) end); return
+                j.list=j.reagents; j.reagents=nil; j.desired=nil
+                scheduleStep(j,true); return
             end
-            stop(T('Rangement terminé : ','Sorting complete: ')..j.moves..T(' déplacement(s).',' move(s).')); return
+            if not allContentsMatch(j) then stop(T('Inventaire modifié. Relance le rangement.','Inventory changed. Run sorting again.')); return end
+            stop(T('Rangement terminé : ','Sorting complete: ')..j.moves..T(' déplacement(s).',' move(s).'),true); return
         end
     end
+    if blocked then
+        markWait(j,'slots')
+        if GetTime()-j.waitSince>BANK_TIMEOUT then endWait(j); stop(bankFailure('timeout')); return end
+        scheduleStep(j); return
+    end
+    endWait(j)
     if not bankBegin(j,si,di,amount) then stop(bankFailure('refused')); return end
     local result=bankAdvance(j)
     if result~='wait' and result~='done' then stop(bankFailure(result)); return end
-    C_Timer.After(.15,function() step(j) end)
+    if result=='wait' then markWait(j,j.bankMove.phase) end
+    scheduleStep(j)
+end
+-- Execute immediately acknowledged moves in short batches instead of paying a
+-- frame boundary per move. Yield for actual acknowledgements or the budget.
+step=function(j)
+    if job~=j then return end
+    if j.transfer then stepOnce(j); return end
+    j.inBurst=true
+    local began=debugprofilestop and debugprofilestop()
+    for _=1,8 do
+        j.continueBurst=false
+        stepOnce(j)
+        if job~=j or not j.continueBurst or j.waiting then break end
+        if began and debugprofilestop()-began>=4 then break end
+    end
+    j.inBurst=false
+    if job==j and j.continueBurst then scheduleStep(j,true) end
 end
 start=function(scope,automatic)
-    if not cfg then return end
-    if job and job.transfer then return end
-    if automatic and job then return end
-    if job then stop(T('Rangement arrêté.','Sorting stopped.')); return end
+    if not cfg or job then return end
     local ok,reason=scopeAllowed(scope); if not ok then msg(reason); return end
     if not C or not C.PickupContainerItem then msg(T('API de déplacement indisponible.','Move API unavailable.')); return end
     if not reconcileLocks() then return end
-    local list,err,reagents=snapshot(scope); if not list then msg(err); return end
-    if #list==0 then list=reagents; reagents=nil end
-    if #list==0 then msg(T('Aucun emplacement non verrouillé.','No unlocked slots.')); return end
+    -- Preflight before displaying Tri or claiming the cursor. Use the same
+    -- planner/order as the button-state check and permit read-only observation
+    -- of temporary server locks for already sorted inventories.
+    local list,err,reagents=snapshot(scope,true,true)
+    if not list then states[scope]='unknown'; dirty[scope]=false; updateSortControls(); msg(err); return end
+    local a,b=partitionState(list,scope),partitionState(reagents or {},scope)
+    if a=='sorted' and b=='sorted' then
+        states[scope]='sorted'; dirty[scope]=false; updateSortControls(); return
+    end
+    if a=='unknown' or b=='unknown' then states[scope]='unknown'; dirty[scope]=false; updateSortControls(); return end
+    local parts={list,reagents or {}}
+    local maxMoves=math.max(100,(#list+#(reagents or {}))*4)
+    if a=='sorted' then list=reagents; reagents=nil end
+    if b=='sorted' then reagents=nil end
+    if #list==0 then return end
     if options and options:IsShown() then options:Hide() end
-    job={scope=scope,list=list,reagents=reagents and #reagents>0 and reagents or nil,moves=0}; B.sorting(true); clearHoverForSort(); hideLockClicks(); if updateSortControls then updateSortControls() end; step(job)
+    local pace=math.max(MIN_PACE,math.min(MAX_PACE,tonumber(cfg.adaptiveSpeed[scope]) or START_PACE))
+    job={pace=pace,good=math.max(0,math.min(9,tonumber(cfg.adaptiveGood[scope]) or 0)),retries=0,scope=scope,list=list,reagents=reagents and #reagents>0 and reagents or nil,parts=parts,maxMoves=maxMoves,started=GetTime(),moves=0}; B.sorting(true); clearHoverForSort(); hideLockClicks(); if updateSortControls then updateSortControls() end; step(job)
 end
 GV.TransferSet=function(role,direction)
     if not cfg or job or (direction~='withdraw' and direction~='deposit') then return end
@@ -755,7 +1043,7 @@ end
 GV.RegisterCacheHover=function(f)
     if cacheGlows[f] then return end
     glowFor(f,cacheGlows)
-    f:HookScript('OnEnter',function(self) hoverItem(self,virtualMembership(self.record)) end)
+    f:HookScript('OnEnter',function(self) hoverItem(self,setMembers(self.record)) end)
     f:HookScript('OnLeave',function(self) clearHover(self) end)
     f:HookScript('OnHide',function(self) clearHover(self) end)
 end
@@ -794,11 +1082,14 @@ local function createWidget(f)
         local b,s=B.buttonPos(f,validBags()); if not b or not f:IsVisible() then return end
         local r=itemAt(b,s); local pinned=isPinned(b,s,r)
         if altLockActive() and not GetCursorInfo() and not drag then togglePin(b,s); return end
+        if not r then return end
         local typ=GetCursorInfo()
+        local modified=(IsControlKeyDown and IsControlKeyDown()) or (IsShiftKeyDown and IsShiftKeyDown())
+        if modified and r.link and HandleModifiedItemClick and not drag then safe(HandleModifiedItemClick,r.link); return end
         -- The slot overlay can still be visible for one frame after a pickup.
         -- Do not swallow a legitimate drop back into that now-empty slot.
         if (not pinned and not (typ=='item' and w.pinned)) or merchantOpen() then return end
-        if (IsControlKeyDown and IsControlKeyDown()) or (IsShiftKeyDown and IsShiftKeyDown()) then return end
+        if modified then return end
         if SpellIsTargeting and SpellIsTargeting() then return end
         if typ and typ~='item' then return end
         -- Only a manual left click / drag can move protected items. Right
@@ -812,13 +1103,13 @@ local function createWidget(f)
         local b,s=B.buttonPos(f,validBags()); if not b then return end
         GameTooltip:SetOwner(self,'ANCHOR_RIGHT'); safe(GameTooltip.SetBagItem,GameTooltip,b,s); if not GameTooltip:IsShown() then GameTooltip:Show() end
         if IsShiftKeyDown and IsShiftKeyDown() then safe(GameTooltip_ShowCompareItem,GameTooltip) end
-        hoverItem(self,membership(itemAt(b,s)))
+        hoverItem(self,setMembers(itemAt(b,s)))
     end)
     click:SetScript('OnLeave',function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end; clearHover(self) end)
     f:HookScript('OnEnter',function(self)
         if not cfg or job then return end
         local b,s=B.buttonPos(self,validBags()); if not b then clearHover(); return end
-        local r=itemAt(b,s); hoverItem(self,membership(r))
+        local r=itemAt(b,s); hoverItem(self,setMembers(r))
     end)
     f:HookScript('OnLeave',function(self) clearHover(self) end)
     f:HookScript('OnHide',function(self) w.click:Hide(); clearHover(self) end)
@@ -830,7 +1121,7 @@ local function hookVirtual()
             glowFor(f,virtualGlows)
             f:HookScript('OnEnter',function(self)
                 local set=B.db().sets[self.role]; local r=self.alt and set.alts[self.slot] or (not self.alt and set.slots[self.slot])
-                hoverItem(self,virtualMembership(r))
+                hoverItem(self,setMembers(r))
             end)
             f:HookScript('OnLeave',function(self) clearHover(self) end)
             f:HookScript('OnHide',function(self) clearHover(self) end)
@@ -849,13 +1140,13 @@ local function hookEquipped()
                 local index=slot
                 glowFor(f,equippedGlows)
                 f:HookScript('OnEnter',function(self)
-                    hoverItem(self,membership(equippedItem(index)))
+                    hoverItem(self,setMembers(equippedItem(index)))
                 end)
                 f:HookScript('OnLeave',function(self) clearHover(self) end)
                 f:HookScript('OnHide',function(self) clearHover(self) end)
             end
             local r=equippedItem(slot)
-            equippedGlows[f]:SetShown(hover~=nil and r and intersects(hover.roles,membership(r)) or false)
+            equippedGlows[f]:SetShown(hover~=nil and r and sameSetPiece(hover.roles,r) or false)
         end
     end
 end
@@ -871,22 +1162,22 @@ refreshHover=function()
             local b,s=B.buttonPos(f,valid)
             if b then r=itemAt(b,s) end
         end
-        w.glow:SetShown(not not (r and intersects(hover.roles,membership(r))))
+        w.glow:SetShown(not not (r and sameSetPiece(hover.roles,r)))
     end
     for f,g in pairs(cacheGlows) do
-        g:SetShown(not not (f:IsVisible() and f.record and intersects(hover.roles,virtualMembership(f.record))))
+        g:SetShown(not not (f:IsVisible() and f.record and sameSetPiece(hover.roles,f.record)))
     end
     for f,g in pairs(virtualGlows) do
         local set=B.db().sets[f.role]
         local r=f.alt and set.alts[f.slot] or (not f.alt and set.slots[f.slot])
-        g:SetShown(not not (f:IsVisible() and r and intersects(hover.roles,virtualMembership(r))))
+        g:SetShown(not not (f:IsVisible() and r and sameSetPiece(hover.roles,r)))
     end
     for slot,name in pairs(equippedNames) do
         local f=_G['Character'..name..'Slot']
         local g=f and equippedGlows[f]
         if g then
             local r=f:IsVisible() and equippedItem(slot)
-            g:SetShown(not not (r and intersects(hover.roles,membership(r))))
+            g:SetShown(not not (r and sameSetPiece(hover.roles,r)))
         end
     end
 end
@@ -895,19 +1186,37 @@ local function attachSort(f,scope)
     -- Overlay the exact native button rather than taint its original script or globally override SortBags/SortBank.
     local b=CreateFrame('Button',nil,f); b.GearVaultOwned=true; b:SetAllPoints(f); b:SetFrameLevel(f:GetFrameLevel()+10); b:RegisterForClicks('LeftButtonUp','RightButtonUp')
     local shade=b:CreateTexture(nil,'OVERLAY'); shade:SetAllPoints(b); shade:SetColorTexture(.12,.12,.12,.65); shade:Hide()
+    -- Keep the overlay mouse-active while busy, so the native button below
+    -- cannot receive clicks. Both buttons are inert until the job finishes.
+    local indicator=b:CreateFontString(nil,'OVERLAY','GameFontNormalSmall')
+    indicator:SetPoint('RIGHT',b,'LEFT',-4,0)
+    indicator:SetText(T('Tri…','Sorting…')); indicator:SetTextColor(1,.82,.25); indicator:Hide()
     b:SetScript('OnClick',function(_,button)
+        if job then return end
         if button=='RightButton' then openOptions(scope)
-        elseif job or states[scope]~='sorted' or dirty[scope] then start(scope) end
+        elseif states[scope]~='sorted' or dirty[scope] then start(scope) end
     end)
     b:SetScript('OnEnter',function(self)
         GameTooltip:SetOwner(self,'ANCHOR_RIGHT'); GameTooltip:AddLine('SmartSort — '..(scope=='bank' and T('Banque','Bank') or T('Sacs','Bags')))
-        GameTooltip:AddLine(T('Clic : ranger · Clic droit : options','Click: sort · Right click: options'),1,1,1)
-        if job then GameTooltip:AddLine(T('Cliquer pour arrêter','Click to stop'),1,.75,.3)
-        elseif states[scope]=='sorted' and not dirty[scope] then GameTooltip:AddLine(T('Déjà rangé','Already sorted'),.65,.65,.65) end
+        if job then GameTooltip:AddLine(T('Opération en cours…','Operation in progress…'),1,.75,.3)
+            GameTooltip:AddLine(string.format(T('%d déplacements · %.1f s','%d moves · %.1f s'),job.moves,GetTime()-(job.started or GetTime())),.75,.75,.75)
+        else
+            GameTooltip:AddLine(T('Clic : ranger · Clic droit : options','Click: sort · Right click: options'),1,1,1)
+            if states[scope]=='sorted' and not dirty[scope] then GameTooltip:AddLine(T('Déjà rangé','Already sorted'),.65,.65,.65) end
+            local last=lastSort[scope]
+            if last then
+                GameTooltip:AddLine(string.format(T('Dernier tri : %d dép. · %.1f s (attente %.1f s)','Last sort: %d moves · %.1f s (wait %.1f s)'),last.moves,last.duration,last.wait),.65,.65,.65)
+                if last.pace then GameTooltip:AddLine(string.format(T('Vitesse apprise : %d ms · %d ralentissements','Learned interval: %d ms · %d slowdowns'),math.floor(last.pace*1000+.5),last.retries or 0),.65,.65,.65) end
+                if last.reason then
+                    GameTooltip:AddLine(last.reason,1,.65,.35,true)
+                    if last.phase then GameTooltip:AddLine(T('Étape : ','Stage: ')..last.phase,.65,.65,.65) end
+                end
+            end
+        end
         GameTooltip:Show()
     end)
     b:SetScript('OnLeave',function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
-    sortButtons[f]={overlay=b,scope=scope,shade=shade}
+    sortButtons[f]={overlay=b,scope=scope,shade=shade,indicator=indicator}
 end
 local sortNames={AutoSortButton=true,SortButton=true,CleanupButton=true,CleanUpButton=true,SortBagsButton=true,SortBankButton=true,BagItemAutoSortButton=true,BankItemAutoSortButton=true,BankFrameAutoSortButton=true,BankFrameSortButton=true,BankAutoSortButton=true,BankFrameCleanUpButton=true,BankFrameCleanupButton=true}
 local function discoverSort()
@@ -951,7 +1260,14 @@ local function hookLayouts()
 end
 updateSortControls=function()
     for _,v in pairs(sortButtons) do
-        v.shade:SetShown(not job and not dirty[v.scope] and states[v.scope]=='sorted')
+        v.shade:SetShown(job~=nil or (not dirty[v.scope] and states[v.scope]~='needed'))
+        v.indicator:SetShown(job~=nil and not job.transfer and job.scope==v.scope)
+        -- Hide a stale tooltip only when busy state changes, not on every refresh.
+        local busy=job~=nil
+        if v.busy~=busy then
+            v.busy=busy
+            if GameTooltip:IsOwned(v.overlay) then GameTooltip:Hide() end
+        end
     end
     if optionRun then
         local sorted=not dirty[mode] and states[mode]=='sorted'
@@ -1126,7 +1442,7 @@ queueUI=function(layout)
 end
 GV.SortInventoryRefreshed=function() invalidateSortState(); queueUI(false) end
 local events=CreateFrame('Frame')
-for _,e in ipairs({'PLAYER_LOGIN','PLAYER_ENTERING_WORLD','BAG_UPDATE','BAG_UPDATE_DELAYED','BAG_OPEN','BAG_CLOSED','USE_COMBINED_BAGS_CHANGED','BANKFRAME_OPENED','BANKFRAME_CLOSED','PLAYERBANKSLOTS_CHANGED','PLAYERBANKBAGSLOTS_CHANGED','BANK_TAB_SLOTS_CHANGED','PLAYERBANKTAB_SLOTS_CHANGED','PLAYER_REGEN_DISABLED','PLAYER_REGEN_ENABLED','CURSOR_CHANGED','MODIFIER_STATE_CHANGED','PLAYER_EQUIPMENT_CHANGED','ADDON_LOADED','MERCHANT_SHOW','MERCHANT_CLOSED','MERCHANT_UPDATE','GET_ITEM_INFO_RECEIVED','ITEM_DATA_LOAD_RESULT','MAIL_SHOW','MAIL_CLOSED','TRADE_SHOW','TRADE_CLOSED','AUCTION_HOUSE_SHOW','AUCTION_HOUSE_CLOSED'}) do pcall(events.RegisterEvent,events,e) end
+for _,e in ipairs({'PLAYER_LOGIN','PLAYER_ENTERING_WORLD','BAG_UPDATE','BAG_UPDATE_DELAYED','ITEM_LOCK_CHANGED','BAG_OPEN','BAG_CLOSED','USE_COMBINED_BAGS_CHANGED','BANKFRAME_OPENED','BANKFRAME_CLOSED','PLAYERBANKSLOTS_CHANGED','PLAYERBANKBAGSLOTS_CHANGED','BANK_TAB_SLOTS_CHANGED','PLAYERBANKTAB_SLOTS_CHANGED','PLAYER_REGEN_DISABLED','PLAYER_REGEN_ENABLED','CURSOR_CHANGED','MODIFIER_STATE_CHANGED','PLAYER_EQUIPMENT_CHANGED','ADDON_LOADED','MERCHANT_SHOW','MERCHANT_CLOSED','MERCHANT_UPDATE','GET_ITEM_INFO_RECEIVED','ITEM_DATA_LOAD_RESULT','MAIL_SHOW','MAIL_CLOSED','TRADE_SHOW','TRADE_CLOSED','AUCTION_HOUSE_SHOW','AUCTION_HOUSE_CLOSED'}) do pcall(events.RegisterEvent,events,e) end
 events:SetScript('OnEvent',function(_,event,arg,success)
     if event=='PLAYER_LOGIN' then
         init(); queueUI(true)
@@ -1155,16 +1471,17 @@ events:SetScript('OnEvent',function(_,event,arg,success)
         if job or InCombatLockdown() or GetCursorInfo() then hideLockClicks()
         elseif altLockActive() or altClicksActive then refreshUI() end
     elseif event=='CURSOR_CHANGED' then
-        if job then return end
+        if job then if job.waiting then scheduleStep(job,true) end; return end
         invalidateSortState()
         if GetCursorInfo() then autoPending=false; updateSortControls(); hideLockClicks(); clearHover()
         else if altLockActive() then refreshUI() end; queueUI(false) end
-    elseif event=='BAG_UPDATE' or event=='BAG_UPDATE_DELAYED' or event=='PLAYER_EQUIPMENT_CHANGED' or event=='PLAYERBANKSLOTS_CHANGED' or event=='PLAYERBANKBAGSLOTS_CHANGED' or event=='BANK_TAB_SLOTS_CHANGED' or event=='PLAYERBANKTAB_SLOTS_CHANGED' then
+    elseif event=='BAG_UPDATE' or event=='BAG_UPDATE_DELAYED' or event=='ITEM_LOCK_CHANGED' or event=='PLAYER_EQUIPMENT_CHANGED' or event=='PLAYERBANKSLOTS_CHANGED' or event=='PLAYERBANKBAGSLOTS_CHANGED' or event=='BANK_TAB_SLOTS_CHANGED' or event=='PLAYERBANKTAB_SLOTS_CHANGED' then
         invalidateSortState(); queueUI(false)
+        if job and job.waiting then scheduleStep(job,true) end
     else
         queueUI(true)
         if event=='BANKFRAME_OPENED' then C_Timer.After(.7,function() queueUI(true) end); C_Timer.After(1.8,function() queueUI(true) end) end
     end
 end)
 -- Expose pure helpers only to an opt-in test harness, never as gameplay globals.
-if GV.SmartSortTest then GV.SmartSortTest({planMerge=planMerge,planOrder=planOrder,nextSwap=nextSwap,equal=equal,category=category,init=init,defaults=defaults,bankBegin=bankBegin,bankAdvance=bankAdvance,step=step,start=start,snapshot=snapshot,discoverSort=discoverSort,sortButtons=sortButtons,scopeAllowed=scopeAllowed,eligible=eligible, membership=membership, virtualMembership=virtualMembership, widgets=widgets, virtualGlows=virtualGlows, reconcileLocks=reconcileLocks, observePickup=observePickup, protectDelete=protectDelete, isPinned=isPinned,inspectSortState=inspectSortState,updateSortState=updateSortState,invalidateSortState=invalidateSortState,states=states,transferPlan=transferPlan}) end
+if GV.SmartSortTest then GV.SmartSortTest({planMerge=planMerge,planOrder=planOrder,nextSwap=nextSwap,equal=equal,category=category,init=init,defaults=defaults,bankBegin=bankBegin,bankAdvance=bankAdvance,step=step,start=start,snapshot=snapshot,discoverSort=discoverSort,sortButtons=sortButtons,scopeAllowed=scopeAllowed,eligible=eligible, membership=membership, virtualMembership=virtualMembership, widgets=widgets, virtualGlows=virtualGlows, reconcileLocks=reconcileLocks, observePickup=observePickup, protectDelete=protectDelete, isPinned=isPinned,inspectSortState=inspectSortState,updateSortState=updateSortState,invalidateSortState=invalidateSortState,states=states,transferPlan=transferPlan,attachSort=attachSort,stop=stop,updateSortControls=updateSortControls,nextDelay=nextDelay,lastSort=lastSort,job=function() return job end}) end

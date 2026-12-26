@@ -138,6 +138,12 @@ local function staticStat(text)
     local kind=effectType(s)
     if kind and kind~='equip' then return end
     if kind=='equip' then s=s:gsub('^[^:]+:%s*','') end
+    -- Mana-per-5 lines can appear as a pure stat or as a localized equip effect,
+    -- and some French clients expose the plural marker literally.
+    local mp5=s:match('rend%s+([%d.,]+).-[mM]ana.-5%s*s')
+        or s:match('restores%s+([%d.,]+).-[mM]ana.-5%s*sec')
+        or s:match('mana per 5 sec%.?%s*:?%s*([%d.,]+)')
+    if mp5 then return 'MP5',num(mp5) end
     s=s:gsub(' au maximum$',''):gsub(' maximum$','')
     local label,v,unit=s:match('^augmente (.-) de ([%d.,]+)%s*(%%?)$')
     if not label then v,unit,label=s:match('^augmente de ([%d.,]+)%s*(%%?) (.+)$') end

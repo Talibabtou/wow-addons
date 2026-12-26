@@ -1,4 +1,46 @@
-GearVault 0.6.1 — SmartSort (Forever, Interface 16001)
+0.9.0-rc7 — Adaptive SmartSort
+- Start at a 60 ms action interval, learn per bags/bank, slow on an unchanged action, and accelerate after ten acknowledged actions (15–800 ms limits).
+- Retry an unchanged pickup, split, or drop even when no initial lock was visible. Compare both slot contents and the cursor before retrying; wait for visible locks and a grace interval. Stop on bounded failure or unexpected state rather than replaying a changed transaction.
+- Keep learned interval and success streak in existing per-character SavedVariables. Show interval and slowdown count in the sort button tooltip.
+- Preserve live pin updates, final inventory validation, sorted no-op behavior, and original transfer pacing.
+- Simulated client tests include rate limiting, temporary slot locks, full and partial inventories, stack merges, and permanent refusal; actual Forever behavior is unverified.
+
+0.9.0-rc6 — Fast sorting
+- Direct occupied-slot exchanges instead of optional empty-slot detours.
+- Return the displaced item immediately when expected contents are visible; do not wait for the other slot to unlock. A drop can be retried once after an observed lock clears and the cursor/target remain unchanged.
+- Empty-slot partner locks are retry hints rather than unconditional scheduling barriers.
+- Up to eight immediately acknowledged moves per frame, with a 4 ms CPU budget when the profiling API is available. Event-driven waits have a 15 ms fallback during sorting only.
+- Preserve actual busy-slot checks, cursor/content validation, pin updates, final verification, and emergency stop. Set transfers retain their previous waiting rules.
+- Simulated testing with both permissive and strict temporary locks; actual client/server behavior remains to be verified in game.
+
+0.9.0-rc4 — SmartSort scheduling rework
+- Commit a sorting move once its resulting slot contents are visible and the cursor is empty, without waiting for unrelated slot unlocks. Never reuse a busy slot; guard newly emptied slots until their partner unlocks.
+- Pick another eligible move while prior slots settle. Use spare gap slots for occupied cycles when multiple safe empty buffers are available; retain the conservative exchange path for full inventories.
+- Wake on inventory/cursor/lock events, with a bounded fallback only during a pending job. No background polling.
+- Verify both partitions once at the end; no full replanning in a pending move. No-op sort starts no job.
+- A pickup with no observable effect, empty cursor and unchanged/unlocked slots is aborted after 1.5 seconds rather than timing out after 12 seconds. Never replay a pickup blindly.
+- Hover the sort button for last sort duration, move count and observed wait time; failed jobs include a reason. No chat output.
+- Set transfers keep their stricter existing acknowledgement rules. Other addon modules unchanged.
+- Tested in a simulated client; real Forever server acknowledgement behaviour still needs in-game validation.
+
+0.9.0-rc3: preflight before busy state; no-op does not start a job; remove fixed post-move delay; finish on exact final contents and empty cursor without waiting for a redundant unlock; pending operations still require acknowledgement.
+
+0.9.0-rc2: finish immediately acknowledged cursor phases in the same frame;
+retry genuinely pending cursor acknowledgements at 40 ms only while busy.
+The sort button ignores both left and right clicks during a job, displays
+Tri… / Sorting… to its left, and returns to the ordinary sorted/unsorted state.
+Emergency /gvsort stop remains available. Bank cache button raised above the title bar.
+No global cursor texture override or removal of server acknowledgement checks.
+
+Targeted changes in 0.9.0-rc1:
+- Bank cache no longer auto-opens. A persistent "Banque" button toggles it.
+- Read-only bank snapshot rebuilt as a closer bank-like panel with right-side tabs.
+- Locked items allow modified left clicks (notably Shift+Left quick search / chat link).
+- Bag sorting is allowed with merchant and Auction House open; bank actions still require their own safe context.
+- Hover highlighting now follows native item-set pieces (T0/T0.5, etc.) instead of GearVault custom sets only.
+- Comparison suppresses duplicate MP5 equip-effect lines when already represented numerically.
+
+GearVault 0.9.0-rc2 — pre-1.0 consolidation (Forever, Interface 16001)
 
 Installation: replace Interface/AddOns/GearVault, keep WTF/SavedVariables intact.
 The original gear sets, bank cache, Score.lua and Compare.lua are preserved.

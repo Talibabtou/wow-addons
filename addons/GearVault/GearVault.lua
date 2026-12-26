@@ -196,6 +196,7 @@ local function init()
         if type(s.alts)~='table' then s.alts={} end
     end
     if type(db.bank)~='table' then db.bank={} end
+    if type(db.showBankCache)~='boolean' then db.showBankCache=false end
 end
 scan=function()
     if not db or not scanDirty then return end
@@ -492,29 +493,29 @@ anchorBankCache=function()
 end
 local function makeBankCache()
     cache=CreateFrame('Frame',nil,frame,'ButtonFrameTemplate'); cache.GearVaultOwned=true
-    cache:SetSize(366,600); cache:SetFrameLevel(frame:GetFrameLevel()+2); cache:SetClampedToScreen(true)
+    cache:SetSize(438,470); cache:SetFrameLevel(frame:GetFrameLevel()+2); cache:SetClampedToScreen(true)
     cache:EnableMouse(true)
     if ButtonFrameTemplate_HideButtonBar then pcall(ButtonFrameTemplate_HideButtonBar,cache) end
     if cache.CloseButton then cache.CloseButton:Hide() end
-    if cache.SetTitle then cache:SetTitle(T('Banque — dernier relevé','Bank — last seen')) elseif cache.TitleText then cache.TitleText:SetText(T('Banque — dernier relevé','Bank — last seen')) end
+    if cache.SetTitle then cache:SetTitle(T('Banque','Bank')) elseif cache.TitleText then cache.TitleText:SetText(T('Banque','Bank')) end
     if cache.SetPortraitToAsset then pcall(cache.SetPortraitToAsset,cache,'Interface\\Icons\\INV_Misc_Bag_10') end
-    cache.note=cache:CreateFontString(nil,'ARTWORK','GameFontHighlightSmall'); cache.note:SetPoint('TOPLEFT',15,-35); cache.note:SetWidth(335); cache.note:SetJustifyH('LEFT'); cache.note:SetTextColor(.75,.75,.75)
-    cache.scroll=CreateFrame('ScrollFrame',nil,cache,'UIPanelScrollFrameTemplate'); cache.scroll:SetPoint('TOPLEFT',14,-77); cache.scroll:SetPoint('BOTTOMRIGHT',-30,14)
-    cache.content=CreateFrame('Frame',nil,cache.scroll); cache.content:SetSize(CACHE_COLS*(CACHE_CELL+CACHE_GAP),1); cache.scroll:SetScrollChild(cache.content)
-    cache.scroll:EnableMouseWheel(true); cache.scroll:SetScript('OnMouseWheel',function(self,delta)
-        self:SetVerticalScroll(math.max(0,math.min(self:GetVerticalScrollRange(),self:GetVerticalScroll()-delta*72)))
-    end)
-    cache.slots={}; cache.headings={}
+    cache.note=cache:CreateFontString(nil,'ARTWORK','GameFontHighlightSmall'); cache.note:SetPoint('TOPLEFT',16,-35); cache.note:SetWidth(320); cache.note:SetJustifyH('LEFT'); cache.note:SetTextColor(.75,.75,.75)
+    cache.panel=CreateFrame('Frame',nil,cache,'InsetFrameTemplate3')
+    cache.panel:SetPoint('TOPLEFT',14,-72); cache.panel:SetPoint('BOTTOMRIGHT',-54,14)
+    cache.grid=CreateFrame('Frame',nil,cache.panel); cache.grid:SetPoint('TOPLEFT',10,-10); cache.grid:SetPoint('BOTTOMRIGHT',-10,10)
+    cache.grid.cols=7; cache.grid.cell=38; cache.grid.gap=6
+    cache.slots={}; cache.tabs={}; cache.selectedBag=nil
     cache:Hide(); cache:SetScript('OnHide',clearCacheTooltip)
     anchorBankCache()
 end
 local function cacheSlot(i)
     local f=cache.slots[i]; if f then return f end
-    f=CreateFrame('Frame',nil,cache.content); f.GearVaultOwned=true; f.GearVaultCacheSlot=true; f:SetSize(CACHE_CELL,CACHE_CELL); f:EnableMouse(true)
-    f.bg=f:CreateTexture(nil,'BACKGROUND'); f.bg:SetAllPoints(); f.bg:SetColorTexture(.08,.08,.08,.95)
-    f.icon=f:CreateTexture(nil,'ARTWORK'); f.icon:SetPoint('TOPLEFT',1,-1); f.icon:SetPoint('BOTTOMRIGHT',-1,1); f.icon:SetTexCoord(.07,.93,.07,.93); f.icon:SetAlpha(.72)
-    f.edge=f:CreateTexture(nil,'BACKGROUND',nil,1); f.edge:SetAllPoints(); f.edge:SetColorTexture(.27,.27,.27,.8)
+    f=CreateFrame('Frame',nil,cache.grid); f.GearVaultOwned=true; f.GearVaultCacheSlot=true; f:SetSize(38,38); f:EnableMouse(true)
+    f.bg=f:CreateTexture(nil,'BACKGROUND'); f.bg:SetAllPoints(); f.bg:SetColorTexture(.06,.05,.04,.95)
+    f.icon=f:CreateTexture(nil,'ARTWORK'); f.icon:SetPoint('TOPLEFT',2,-2); f.icon:SetPoint('BOTTOMRIGHT',-2,2); f.icon:SetTexCoord(.07,.93,.07,.93); f.icon:SetAlpha(.58); f.icon:SetDesaturated(true)
+    f.edge=f:CreateTexture(nil,'BORDER'); f.edge:SetAllPoints(); f.edge:SetColorTexture(.24,.22,.18,.95)
     f.count=f:CreateFontString(nil,'OVERLAY','NumberFontNormalSmall'); f.count:SetPoint('BOTTOMRIGHT',-2,2)
+    f.shade=f:CreateTexture(nil,'OVERLAY'); f.shade:SetAllPoints(); f.shade:SetColorTexture(.12,.12,.12,.22)
     f:SetScript('OnEnter',function(self)
         local r=self.record; if not r then return end
         GameTooltip:SetOwner(self,'ANCHOR_RIGHT'); GameTooltip:SetHyperlink(r.link); GameTooltip:Show()
@@ -523,43 +524,66 @@ local function cacheSlot(i)
     if GV.RegisterCacheHover then GV.RegisterCacheHover(f) end
     cache.slots[i]=f; return f
 end
+local function cacheTab(i)
+    local b=cache.tabs[i]; if b then return b end
+    b=CreateFrame('Button',nil,cache,'UIPanelButtonTemplate'); b.GearVaultOwned=true; b:SetSize(26,26)
+    b:SetScript('OnClick',function(self) cache.selectedBag=self.bag; if cache.render then cache.render(true) end end)
+    cache.tabs[i]=b; return b
+end
 updateBankCache=function()
     if not frame or not db then return end
-    if not manualCacheOpen or bankOpen or not frame:IsShown() then if cache then cache:Hide() end; return end
+    if bankOpen or not frame:IsShown() or not db.showBankCache then if cache then cache:Hide() end; return end
     if not cache then makeBankCache() end
-    if cacheRendered~=db.bank or cacheLayout~=db.bankLayout then
-        clearCacheTooltip()
-        cacheRendered,cacheLayout=db.bank,db.bankLayout
-        local items=db.bank or {}; local layout,legacy=cacheLayoutFor(items,db.bankLayout)
-        local stamp=db.bankSeen and date('%d/%m/%Y %H:%M',db.bankSeen)
-        local hint=stamp and (T('Lecture seule · ','Read only · ')..stamp) or T('Ouvre ta banque pour enregistrer son contenu.','Open your bank to save its contents.')
-        if stamp and legacy then hint=hint..'\n'..T('Ancien relevé : capacité et quantités à actualiser.','Old snapshot: refresh capacity and counts.') end
-        cache.note:SetText(hint)
-        local map={}; for _,r in ipairs(items) do if r.bag and r.slot then map[posKey(r.bag,r.slot)]=r end end
-        local y,i,h=0,0,0
-        for index,tab in ipairs(layout) do
-            if type(tab.bag)=='number' and type(tab.size)=='number' and tab.size>0 then
-                h=h+1
-                local heading=cache.headings[h]
-                if not heading then heading=cache.content:CreateFontString(nil,'ARTWORK','GameFontNormalSmall'); cache.headings[h]=heading end
-                heading:ClearAllPoints(); heading:SetPoint('TOPLEFT',0,-y); heading:SetText(T('Sac bancaire ','Bank bag ')..index); heading:SetTextColor(.72,.67,.55); heading:Show(); y=y+18
-                for slot=1,tab.size do
-                    i=i+1; local f=cacheSlot(i); local r=map[posKey(tab.bag,slot)]
-                    local col,row=(slot-1)%CACHE_COLS,math.floor((slot-1)/CACHE_COLS)
-                    f:ClearAllPoints(); f:SetPoint('TOPLEFT',col*(CACHE_CELL+CACHE_GAP),-y-row*(CACHE_CELL+CACHE_GAP)); f.record=r
-                    f.icon:SetTexture(cachedIcon(r)); f.icon:SetDesaturated(false); f.icon:SetShown(r~=nil)
-                    f.count:SetText(r and r.count and r.count>1 and tostring(r.count) or '')
-                    local color=r and r.quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[r.quality]
-                    if color then f.edge:SetColorTexture(color.r*.65,color.g*.65,color.b*.65,.8) else f.edge:SetColorTexture(.27,.27,.27,.8) end
-                    f:Show()
-                end
-                y=y+math.ceil(tab.size/CACHE_COLS)*(CACHE_CELL+CACHE_GAP)+8
-            end
+    local items=db.bank or {}
+    local layout,legacy=cacheLayoutFor(items,db.bankLayout)
+    local map={}; for _,r in ipairs(items) do if r.bag and r.slot then map[posKey(r.bag,r.slot)]=r end end
+    cache.render=function(force)
+        if force or cacheRendered~=db.bank or cacheLayout~=db.bankLayout then
+            cacheRendered,cacheLayout=db.bank,db.bankLayout
+            cache.layout=layout; cache.map=map
         end
-        for k=i+1,#cache.slots do cache.slots[k].record=nil; cache.slots[k]:Hide() end
-        for k=h+1,#cache.headings do cache.headings[k]:Hide() end
-        cache.content:SetHeight(math.max(1,y)); cache.scroll:SetVerticalScroll(0)
+        if not cache.selectedBag or force then
+            cache.selectedBag=cache.selectedBag
+            local found=false
+            for _,tab in ipairs(layout) do if tab.bag==cache.selectedBag then found=true; break end end
+            if not found then cache.selectedBag=layout[1] and layout[1].bag or nil end
+        end
+        local stamp=db.bankSeen and date('%d/%m/%Y %H:%M',db.bankSeen)
+        local hint=stamp and (T('Lecture seule · dernier relevé : ','Read only · last snapshot: ')..stamp) or T('Ouvre ta banque pour enregistrer son contenu.','Open your bank to save its contents.')
+        if stamp and legacy then hint=hint..' · '..T('ancien relevé','old snapshot') end
+        cache.note:SetText(hint)
+        local ti=0
+        for index,tab in ipairs(layout) do
+            ti=ti+1
+            local b=cacheTab(ti)
+            b.bag=tab.bag
+            b:ClearAllPoints(); b:SetPoint('TOPRIGHT',cache,'TOPRIGHT',-12,-74-(index-1)*30)
+            b:SetText(index==1 and 'B' or tostring(index-1))
+            if cache.selectedBag==tab.bag then
+                b:Enable(); b:SetButtonState('PUSHED',true)
+            else
+                b:SetButtonState('NORMAL',false)
+            end
+            b:Show()
+        end
+        for i=ti+1,#cache.tabs do cache.tabs[i]:Hide() end
+        local active
+        for _,tab in ipairs(layout) do if tab.bag==cache.selectedBag then active=tab; break end end
+        local size=active and active.size or 0
+        local cols,cell,gap=cache.grid.cols,cache.grid.cell,cache.grid.gap
+        for slot=1,size do
+            local f=cacheSlot(slot); local r=map[posKey(active.bag,slot)]
+            local col,row=(slot-1)%cols,math.floor((slot-1)/cols)
+            f:ClearAllPoints(); f:SetPoint('TOPLEFT',cache.grid,'TOPLEFT',col*(cell+gap),-row*(cell+gap)); f.record=r
+            f.icon:SetTexture(cachedIcon(r)); f.icon:SetShown(r~=nil)
+            f.count:SetText(r and r.count and r.count>1 and tostring(r.count) or '')
+            local color=r and r.quality and ITEM_QUALITY_COLORS and ITEM_QUALITY_COLORS[r.quality]
+            if color then f.edge:SetColorTexture(color.r*.55,color.g*.55,color.b*.55,.95) else f.edge:SetColorTexture(.24,.22,.18,.95) end
+            f:Show()
+        end
+        for i=size+1,#cache.slots do cache.slots[i].record=nil; cache.slots[i]:Hide() end
     end
+    cache.render(false)
     if not cache:IsShown() then anchorBankCache(); cache:Show() end
 end
 
@@ -636,18 +660,31 @@ makeFrame=function()
     frame:SetHeight(635)
     local hint=frame:CreateFontString(nil,'ARTWORK','GameFontHighlightSmall'); hint:SetPoint('BOTTOMLEFT',16,13); hint:SetText(T('Glisser-déposer · Clic droit : retirer','Drag and drop · Right click: remove'))
     local pvp=CreateFrame('Button',nil,frame,'UIPanelButtonTemplate'); pvp:SetSize(90,22); pvp:SetPoint('BOTTOMRIGHT',-13,8)
+    local cacheToggle=CreateFrame('Button',nil,frame,'UIPanelButtonTemplate'); cacheToggle:SetSize(72,20)
+    cacheToggle:SetPoint('TOPRIGHT',frame,'TOPRIGHT',-34,-4)
+    cacheToggle:SetFrameStrata(frame:GetFrameStrata())
+    cacheToggle:SetFrameLevel(math.max(frame:GetFrameLevel()+15,frame.CloseButton and frame.CloseButton:GetFrameLevel()+2 or 0))
+    local function updateCacheToggle()
+        cacheToggle:SetText(T('Banque','Bank'))
+        cacheToggle:SetButtonState(db.showBankCache and 'PUSHED' or 'NORMAL', db.showBankCache)
+    end
+    cacheToggle:SetScript('OnClick',function()
+        db.showBankCache=not db.showBankCache
+        updateCacheToggle(); updateBankCache()
+    end)
     local function layout()
         panels.PvP:SetShown(db.showPvP)
         frame:SetWidth(db.showPvP and 599 or 454)
         pvp:SetText(db.showPvP and 'PvP  −' or 'PvP  +')
-        anchorBankCache(); updateHighlights()
+        updateCacheToggle()
+        anchorBankCache(); updateHighlights(); updateBankCache()
     end
     pvp:SetScript('OnClick',function() db.showPvP=not db.showPvP; layout() end)
     layout()
     frame:SetScript('OnShow',function()
         if scanDirty and not sorting and not GetCursorInfo() then scan() else refresh() end
     end)
-    frame:SetScript('OnHide',function() manualCacheOpen=false; if cache then cache:Hide() end; if GameTooltip:IsShown() then local owner=GameTooltip:GetOwner(); if owner and owner.role and panels[owner.role] and owner:GetParent()==panels[owner.role] then GameTooltip:Hide() end end end)
+    frame:SetScript('OnHide',function() if cache then cache:Hide() end; if GameTooltip:IsShown() then local owner=GameTooltip:GetOwner(); if owner and owner.role and panels[owner.role] and owner:GetParent()==panels[owner.role] then GameTooltip:Hide() end end end)
     frame:Hide(); refresh()
 end
 local function capture(bag,slot)
@@ -810,7 +847,6 @@ toggleFrame=function()
         frame:Hide()
     else
         bankOpenedVault=false
-        manualCacheOpen=true
         frame:Show()
     end
 end
@@ -833,7 +869,7 @@ events:SetScript('OnEvent',function(_,event,id,success)
         if not frame then makeFrame() end
         if firstOpen then
             bankOpenedVault=not frame:IsShown()
-            if bankOpenedVault then manualCacheOpen=false; frame:Show() end
+            if bankOpenedVault then frame:Show() end
         end
         updateBankCache(); hookBank(); queue()
         C_Timer.After(.7,function() if bankOpen then hookBank(); queue(); schedulePaint() end end)
