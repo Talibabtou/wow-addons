@@ -31,6 +31,8 @@ local altClicksActive=false
 local visibleSlots={}
 local virtualGlows=setmetatable({},{__mode='k'})
 local equippedGlows=setmetatable({},{__mode='k'})
+local cacheGlows=setmetatable({},{__mode='k'})
+local refreshHover
 local equippedNames={[1]='Head',[2]='Neck',[3]='Shoulder',[15]='Back',[5]='Chest',[9]='Wrist',[10]='Hands',[6]='Waist',[7]='Legs',[8]='Feet',[11]='Finger0',[12]='Finger1',[13]='Trinket0',[14]='Trinket1',[16]='MainHand',[17]='SecondaryHand',[18]='Ranged'}
 local function copy(a) local b={} for i,v in ipairs(a) do b[i]=v end return b end
 local function init()
@@ -741,13 +743,21 @@ local function clearHover(owner)
     for _,w in pairs(widgets) do if w.glow then w.glow:Hide() end end
     for _,g in pairs(virtualGlows) do g:Hide() end
     for _,g in pairs(equippedGlows) do g:Hide() end
+    for _,g in pairs(cacheGlows) do g:Hide() end
 end
 clearHoverForSort=clearHover
 local function hoverItem(f,m)
     clearHover()
     if not next(m) or GetCursorInfo() or job then return end
     hover={owner=f,roles=m}
-    if refreshUI then refreshUI() end
+    if refreshHover then refreshHover() end
+end
+GV.RegisterCacheHover=function(f)
+    if cacheGlows[f] then return end
+    glowFor(f,cacheGlows)
+    f:HookScript('OnEnter',function(self) hoverItem(self,virtualMembership(self.record)) end)
+    f:HookScript('OnLeave',function(self) clearHover(self) end)
+    f:HookScript('OnHide',function(self) clearHover(self) end)
 end
 local function altLockActive()
     return IsAltKeyDown and IsAltKeyDown()
@@ -800,7 +810,7 @@ local function createWidget(f)
     click:SetScript('OnReceiveDrag',function(self) if GetCursorInfo() then handle(self,'LeftButton',true) end end)
     click:SetScript('OnEnter',function(self)
         local b,s=B.buttonPos(f,validBags()); if not b then return end
-        GameTooltip:SetOwner(self,'ANCHOR_RIGHT'); safe(GameTooltip.SetBagItem,GameTooltip,b,s); GameTooltip:Show()
+        GameTooltip:SetOwner(self,'ANCHOR_RIGHT'); safe(GameTooltip.SetBagItem,GameTooltip,b,s); if not GameTooltip:IsShown() then GameTooltip:Show() end
         if IsShiftKeyDown and IsShiftKeyDown() then safe(GameTooltip_ShowCompareItem,GameTooltip) end
         hoverItem(self,membership(itemAt(b,s)))
     end)
@@ -846,6 +856,37 @@ local function hookEquipped()
             end
             local r=equippedItem(slot)
             equippedGlows[f]:SetShown(hover~=nil and r and intersects(hover.roles,membership(r)) or false)
+        end
+    end
+end
+-- Hover is a read-only visual operation. Never rebuild a tooltip, update
+-- click shields, reconcile locks or run the sort planner from this path.
+refreshHover=function()
+    if not hover then return end
+    if not hover.owner:IsVisible() or GetCursorInfo() or job then clearHover(); return end
+    local valid=validBags()
+    for f,w in pairs(visibleSlots) do
+        local r
+        if f:IsVisible() then
+            local b,s=B.buttonPos(f,valid)
+            if b then r=itemAt(b,s) end
+        end
+        w.glow:SetShown(not not (r and intersects(hover.roles,membership(r))))
+    end
+    for f,g in pairs(cacheGlows) do
+        g:SetShown(not not (f:IsVisible() and f.record and intersects(hover.roles,virtualMembership(f.record))))
+    end
+    for f,g in pairs(virtualGlows) do
+        local set=B.db().sets[f.role]
+        local r=f.alt and set.alts[f.slot] or (not f.alt and set.slots[f.slot])
+        g:SetShown(not not (f:IsVisible() and r and intersects(hover.roles,virtualMembership(r))))
+    end
+    for slot,name in pairs(equippedNames) do
+        local f=_G['Character'..name..'Slot']
+        local g=f and equippedGlows[f]
+        if g then
+            local r=f:IsVisible() and equippedItem(slot)
+            g:SetShown(not not (r and intersects(hover.roles,membership(r))))
         end
     end
 end
@@ -979,26 +1020,19 @@ refreshUI=function()
                 local k=pos(b,slot)
                 local r
                 -- Normal play only reads actually pinned slots. Hover needs item data.
-                if cfg.locks[k] or hover then r=itemAt(b,slot) end
+                if cfg.locks[k] then r=itemAt(b,slot) end
                 local pinned=cfg.locks[k] and isPinned(b,slot,r,not cursor) or false
                 w.lock:SetShown(pinned); w.pinned=pinned
                 -- Protect pinned items even without Alt.
                 -- Avoid full item reads for unpinned slots just to show a click target.
                 local occupied=r and true or (r==nil and alt and safe(C.GetContainerItemID,b,slot)~=nil)
                 w.click:SetShown(pinned or (alt and occupied) or false)
-                w.glow:SetShown(hover~=nil and r and intersects(hover.roles,membership(r)) or false)
             else w.pinned=false; w.lock:Hide(); w.click:Hide(); w.glow:Hide() end
         else w.click:Hide() end
     end
     refreshVendorGuard()
     updateSortState()
-    if hover then
-        for f,g in pairs(virtualGlows) do
-            local set=B.db().sets[f.role]; local r=f.alt and set.alts[f.slot] or (not f.alt and set.slots[f.slot])
-            g:SetShown(r and intersects(hover.roles,virtualMembership(r)) or false)
-        end
-        hookEquipped()
-    end
+    if hover then refreshHover() end
 end
 local function buildOptions()
     options=CreateFrame('Frame','GearVaultSmartSortOptions',UIParent,'ButtonFrameTemplate')

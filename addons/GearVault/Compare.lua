@@ -513,8 +513,19 @@ function GV.InitCompare(getDB,metadata,lookup,roles,colors)
     local queued,busy=false,false
     local lastSignature,lastKey
     local dirty=true
+    local hidePending=false
     local function hide()
         lastSignature=nil; lastKey=nil; dirty=true; if panel:IsShown() then panel:Hide() end
+    end
+    -- Native tooltips may hide/clear and rebuild in consecutive frames.
+    -- Keep the independent panel visible during that short transition.
+    local function deferHide()
+        if hidePending or not panel:IsShown() then return end
+        hidePending=true
+        C_Timer.After(.12,function()
+            hidePending=false
+            if not active() or not tip:IsShown() or not itemKey(select(2,safe(tip.GetItem,tip))) then hide() end
+        end)
     end
     local function getCandidate()
         if not tip:IsShown() or (tip.IsForbidden and tip:IsForbidden()) or not active() then return end
@@ -536,23 +547,33 @@ function GV.InitCompare(getDB,metadata,lookup,roles,colors)
         end
         return r
     end
+    local anchor
     local function place()
         local scale=tip:GetEffectiveScale()/UIParent:GetEffectiveScale()
         local right,left=tip:GetRight(),tip:GetLeft()
         local screen=UIParent:GetWidth()
         local width=panel:GetWidth()*panel:GetEffectiveScale()/UIParent:GetEffectiveScale()
-        panel:ClearAllPoints()
-        if right and screen-right*scale>=width+8 then panel:SetPoint('TOPLEFT',tip,'TOPRIGHT',5,0)
-        elseif left and left*scale>=width+8 then panel:SetPoint('TOPRIGHT',tip,'TOPLEFT',-5,0)
+        local point,relative,x,y
+        if right and screen-right*scale>=width+8 then point,relative,x,y='TOPLEFT','TOPRIGHT',5,0
+        elseif left and left*scale>=width+8 then point,relative,x,y='TOPRIGHT','TOPLEFT',-5,0
         else
             local bottom=tip:GetBottom(); local height=panel:GetHeight()*panel:GetEffectiveScale()/UIParent:GetEffectiveScale()
-            if bottom and bottom*scale>=height+8 then panel:SetPoint('TOPLEFT',tip,'BOTTOMLEFT',0,-5)
-            else panel:SetPoint('BOTTOMLEFT',tip,'TOPLEFT',0,5) end
+            if bottom and bottom*scale>=height+8 then point,relative,x,y='TOPLEFT','BOTTOMLEFT',0,-5
+            else point,relative,x,y='BOTTOMLEFT','TOPLEFT',0,5 end
+        end
+        local anchorKey=point..relative
+        if anchor~=anchorKey then
+            panel:ClearAllPoints(); panel:SetPoint(point,tip,relative,x,y); anchor=anchorKey
         end
     end
     local function update()
         local db=getDB(); local r=db and getCandidate()
-        if not r then hide(); return end
+        if not r then
+            if not active() then hide()
+            elseif not tip:IsShown() or not itemKey(select(2,safe(tip.GetItem,tip))) then deferHide()
+            else hide() end
+            return
+        end
         local k=r.link..'|'..tostring(r.guid or '')
         if not dirty and lastKey==k and panel:IsShown() then place(); return end
         dirty=false; lastKey=k
@@ -589,11 +610,9 @@ function GV.InitCompare(getDB,metadata,lookup,roles,colors)
         end)
     end
     tip:HookScript('OnShow',schedule)
-    tip:HookScript('OnHide',hide)
+    tip:HookScript('OnHide',deferHide)
     pcall(tip.HookScript,tip,'OnTooltipCleared',schedule)
-    if hooksecurefunc then
-        pcall(hooksecurefunc,tip,'Show',schedule)
-    end
+    pcall(tip.HookScript,tip,'OnTooltipSetItem',schedule)
     if TooltipDataProcessor and Enum and Enum.TooltipDataType and Enum.TooltipDataType.Item then
         pcall(TooltipDataProcessor.AddTooltipPostCall,Enum.TooltipDataType.Item,function(t) if t==tip then schedule() end end)
     end

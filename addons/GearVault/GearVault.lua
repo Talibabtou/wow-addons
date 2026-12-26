@@ -339,9 +339,6 @@ local function tooltip(b)
     GameTooltip:SetOwner(b,'ANCHOR_RIGHT')
     if r then
         GameTooltip:SetHyperlink(r.link)
-        local st=statusText[b.status or 'unknown']
-        GameTooltip:AddLine('GearVault : '..st[1],st[3],st[4],st[5])
-        if b.status=='banklast' and db.bankSeen then GameTooltip:AddLine(date('%d/%m %H:%M',db.bankSeen),.65,.65,.65) end
     else
         GameTooltip:SetText(b.alt and T('Équipement alternatif','Alternative equipment') or T(slotInfo[b.slot][2],slotInfo[b.slot][3]))
         if not b.alt and b.slot==17 and isTwo(s) then GameTooltip:AddLine(T('Arme à deux mains','Two-handed weapon'),.65,.65,.65) end
@@ -523,6 +520,7 @@ local function cacheSlot(i)
         GameTooltip:SetOwner(self,'ANCHOR_RIGHT'); GameTooltip:SetHyperlink(r.link); GameTooltip:Show()
     end)
     f:SetScript('OnLeave',function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
+    if GV.RegisterCacheHover then GV.RegisterCacheHover(f) end
     cache.slots[i]=f; return f
 end
 updateBankCache=function()
