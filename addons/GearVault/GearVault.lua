@@ -17,6 +17,7 @@ local cosmeticSlots = {
     [4]={'ShirtSlot','Chemise','Shirt'},
     [19]={'TabardSlot','Tabard','Tabard'},
 }
+local WINDOW_SCALE=1.10
 local PAPER_SIZE,PAPER_STEP=40,42
 local PAPER_X,PAPER_Y=8,-48
 local WEAPON_Y,ALT_Y=-391,-452
@@ -571,7 +572,7 @@ anchorBankCache=function()
     if not cache or not frame then return end
     cache:ClearAllPoints()
     local right,left=frame:GetRight(),frame:GetLeft()
-    local available=UIParent:GetWidth()
+    local available=UIParent:GetWidth()/WINDOW_SCALE
     local width=cache:GetWidth()+8
     if right and left and available and available-right<width and left>available-right then
         cache:SetPoint('TOPRIGHT',frame,'TOPLEFT',-6,0)
@@ -582,7 +583,7 @@ local function makeBankCache()
     -- screen clamping makes the two windows overlap. Visibility is managed
     -- by updateBankCache and GearVault's existing OnHide handler.
     cache=CreateFrame('Frame',nil,UIParent,'ButtonFrameTemplate'); cache.GearVaultOwned=true
-    cache:SetSize(280,128); cache:SetFrameStrata('LOW'); cache:SetFrameLevel(8); cache:SetClampedToScreen(true)
+    cache:SetScale(WINDOW_SCALE); cache:SetSize(280,128); cache:SetFrameStrata('LOW'); cache:SetFrameLevel(8); cache:SetClampedToScreen(true)
     if cache.SetToplevel then cache:SetToplevel(false) end
     cache:EnableMouse(true)
     if ButtonFrameTemplate_HideButtonBar then pcall(ButtonFrameTemplate_HideButtonBar,cache) end
@@ -634,7 +635,7 @@ updateBankCache=function()
     if bankOpen or not frame:IsShown() or not db.showBankCache then if cache then cache:Hide() end; return end
     if not cache then makeBankCache() end
     local items=db.bank or {}
-    local sw,sh=UIParent:GetWidth(),UIParent:GetHeight()
+    local sw,sh=UIParent:GetWidth()/WINDOW_SCALE,UIParent:GetHeight()/WINDOW_SCALE
     local changed=cacheRendered~=items or cacheLayout~=db.bankLayout or cache.screenW~=sw or cache.screenH~=sh or not cache.rendered
     if changed then
         clearCacheTooltip()
@@ -672,7 +673,7 @@ end
 
 makeFrame=function()
     frame=CreateFrame('Frame','GearVaultFrame',UIParent,'ButtonFrameTemplate')
-    frame:SetSize(454,640); frame:SetFrameStrata('MEDIUM'); frame:SetFrameLevel(8); frame:SetClampedToScreen(true)
+    frame:SetScale(WINDOW_SCALE); frame:SetSize(454,640); frame:SetFrameStrata('MEDIUM'); frame:SetFrameLevel(8); frame:SetClampedToScreen(true)
     if frame.SetToplevel then frame:SetToplevel(true) end
     if frame.SetClipsChildren then frame:SetClipsChildren(false) end
     -- Standard portrait panel, like the bank/character window, not a dialog.

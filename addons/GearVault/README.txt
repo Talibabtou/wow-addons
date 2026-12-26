@@ -1,3 +1,7 @@
+1.1.4 — Window scale
+- Increase the main GearVault window and read-only bank cache to 110% of their previous scale. Adapt cache screen-fit calculations to the scaled coordinate space.
+- No other functional changes.
+
 1.1.3 — Bank cache layering
 - Keep the read-only cache and its controls on LOW strata, independently of the MEDIUM GearVault panel, so overlap never covers the gear interface. Existing anchoring and visibility are unchanged.
 
