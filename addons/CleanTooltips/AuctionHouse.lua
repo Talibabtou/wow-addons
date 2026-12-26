@@ -1,15 +1,22 @@
 -- Presentation only: keep Auctionator's original handlers and scan data.
 local bar, pending, applying
+local active, generation, ready = false, 0, false
+local ahFrame
+local function isOpen()
+    return active and ahFrame and ahFrame:IsVisible()
+end
 local hidden = setmetatable({}, {__mode='k'})
 local hooked = setmetatable({}, {__mode='k'})
 local source, options, scan, progress, status
-local cancelPage
+local cancelPage, cancelTab
 local watchedPages = setmetatable({}, {__mode="k"})
 local function refreshVisibility()
     if not bar then return end
-    local visible = not (cancelPage and cancelPage:IsShown())
-    bar.scan:SetShown(visible)
-    bar.percent:SetShown(visible)
+    local itemPage = ahFrame and ahFrame.ItemBuyFrame
+    local visible = isOpen() and ready and not (cancelPage and cancelPage:IsShown())
+        and not (itemPage and itemPage:IsShown())
+    visible = not not visible
+    if bar:IsShown() ~= visible then bar:SetShown(visible) end
 end
 local function text(o)
     if not o or not o.GetText then return '' end
@@ -23,12 +30,14 @@ local function walk(f, visit)
     if f.GetChildren then for _, c in ipairs({f:GetChildren()}) do walk(c,visit) end end
 end
 local function refresh()
-    if not bar then return end
+    if not isOpen() or not bar or not bar:IsVisible() then return end
     for _, pair in ipairs({{bar.options,options},{bar.scan,scan}}) do
         local b, original = pair[1], pair[2]
         if original then
-            b:SetText(text(original))
-            b:SetEnabled(not original.IsEnabled or original:IsEnabled())
+            local label = text(original)
+            if b:GetText() ~= label then b:SetText(label) end
+            local enabled = not original.IsEnabled or original:IsEnabled()
+            if b:IsEnabled() ~= enabled then b:SetEnabled(enabled) end
         end
     end
     local pct = progress and text(progress):match('(%d+[%.,]?%d*%s*%%)')
@@ -37,7 +46,8 @@ local function refresh()
         local v = status:GetValue()
         if hi > lo then pct = ('%d%%'):format(math.floor(100*(v-lo)/(hi-lo)+0.5)) end
     end
-    bar.percent:SetText(pct or '')
+    pct = pct or ''
+    if bar.percent:GetText() ~= pct then bar.percent:SetText(pct) end
 end
 local function watch(o, method)
     if not o or not o[method] then return end
@@ -52,12 +62,13 @@ local function hide(tab)
     hidden[tab] = true
     tab:Hide()
     tab:HookScript('OnShow',function(self)
-        if hidden[self] and not InCombatLockdown() then self:Hide() end
+        if isOpen() and hidden[self] and not InCombatLockdown() and self:IsShown() then self:Hide() end
     end)
 end
 local function createBar(ah)
     if bar then return end
     bar = CreateFrame('Frame',nil,ah)
+    bar:Hide()
     bar:SetSize(284,24)
     bar:SetPoint('BOTTOMRIGHT',ah,'BOTTOMRIGHT',-12,5)
     bar:SetFrameLevel(ah:GetFrameLevel()+20)
@@ -74,10 +85,39 @@ local function createBar(ah)
     bar.options:SetScript('OnClick',function() if options then options:Click(); refresh() end end)
     bar.scan:SetScript('OnClick',function() if scan then scan:Click(); refresh() end end)
 end
+local function pageChanged()
+    refreshVisibility()
+    refresh()
+end
+local function watchPage(page)
+    if not page or watchedPages[page] then return end
+    watchedPages[page] = true
+    page:HookScript("OnShow", pageChanged)
+    page:HookScript("OnHide", pageChanged)
+end
+local function positionCancel(ah)
+    local native=ah.Tabs
+    if not cancelTab or type(native)~='table' or not native[2] then return end
+    if cancelTab.IsProtected and cancelTab:IsProtected() then return end
+    local point, relative, relativePoint, x, y = cancelTab:GetPoint(1)
+    if point~='TOPLEFT' or relative~=native[2] or relativePoint~='TOPRIGHT' or x~=3 or y~=0 then
+        cancelTab:ClearAllPoints()
+        cancelTab:SetPoint('TOPLEFT',native[2],'TOPRIGHT',3,0)
+    end
+end
 local function apply()
-    if applying or InCombatLockdown() then return end
-    local ah = AuctionHouseFrame
-    if not ah or not ah:IsShown() or not LibStub then return end
+    if applying or InCombatLockdown() or not isOpen() then return end
+    local ah = ahFrame
+    if not LibStub then return end
+    if ready then
+        -- Restore only tabs the native UI has actually shown since reopening.
+        for tab in pairs(hidden) do
+            if tab:IsShown() then tab:Hide() end
+        end
+        positionCancel(ah)
+        pageChanged()
+        return
+    end
     local lib = LibStub('LibAHTab-1-0',true)
     local tabs = lib and lib.internalState and lib.internalState.Tabs
     if type(tabs) ~= 'table' then return end
@@ -122,32 +162,66 @@ local function apply()
     if type(native)=='table' and native[2] and native[3] then
         local label=text(native[3]):lower()
         if label=='ventes' or label=='auctions' or label=='my auctions' then hide(native[3]) end
-        if not (cancel.IsProtected and cancel:IsProtected()) then
-            cancel:ClearAllPoints()
-            cancel:SetPoint('TOPLEFT',native[2],'TOPRIGHT',3,0)
-        end
+        cancelTab=cancel
+        positionCancel(ah)
     end
     for _,tab in ipairs(discard) do hide(tab) end
     hide(main)
     cancelPage = cancel.frameRef
-    if cancelPage and not watchedPages[cancelPage] then
-        watchedPages[cancelPage] = true
-        cancelPage:HookScript("OnShow", refreshVisibility)
-        cancelPage:HookScript("OnHide", refreshVisibility)
-    end
-    bar:Show()
-    refreshVisibility()
-    refresh()
+    watchPage(cancelPage)
+    watchPage(ah.ItemBuyFrame)
+    -- The native display-mode method runs after the relevant frames change.
+    watchPage(ah.BrowseResultsFrame)
+    ready=true
+    pageChanged()
     applying=false
 end
+local function closeSession()
+    if not active then return end
+    active=false
+    generation=generation+1
+    pending=nil
+    refreshVisibility()
+end
 local function schedule()
-    if pending then return end
-    pending=true
-    C_Timer.After(0,function() pending=false; apply() end)
+    if not active or pending then return end
+    local token=generation
+    pending=token
+    C_Timer.After(0,function()
+        if token ~= generation or pending ~= token then return end
+        pending=nil
+        apply()
+    end)
+end
+local function openSession()
+    local ah=AuctionHouseFrame
+    if not ah then return end
+    if ahFrame ~= ah then
+        ahFrame=ah
+        ah:HookScript('OnHide',closeSession)
+        if ah.SetDisplayMode then
+            hooksecurefunc(ah,'SetDisplayMode',pageChanged)
+        end
+    end
+    active=true
+    generation=generation+1
+    pending=nil
+    schedule()
+    local token=generation
+    -- One fallback for lazy initialization or tab layout after opening, never polling.
+    C_Timer.After(0.25,function()
+        if active and token==generation then schedule() end
+    end)
 end
 local events=CreateFrame('Frame')
-for _,event in ipairs({'ADDON_LOADED','AUCTION_HOUSE_SHOW','PLAYER_REGEN_ENABLED','AUCTION_HOUSE_BROWSE_RESULTS_UPDATED'}) do events:RegisterEvent(event) end
+for _,event in ipairs({'ADDON_LOADED','AUCTION_HOUSE_SHOW','AUCTION_HOUSE_CLOSED','PLAYER_REGEN_ENABLED','AUCTION_HOUSE_BROWSE_RESULTS_UPDATED'}) do events:RegisterEvent(event) end
 events:SetScript('OnEvent',function(_,event)
-    schedule()
-    if event=='AUCTION_HOUSE_SHOW' then C_Timer.After(0.25,schedule) end
+    if event=='AUCTION_HOUSE_SHOW' then
+        openSession()
+    elseif event=='AUCTION_HOUSE_CLOSED' then
+        closeSession()
+    elseif isOpen() and not ready then
+        schedule()
+    end
 end)
+if AuctionHouseFrame and AuctionHouseFrame:IsVisible() then openSession() end
