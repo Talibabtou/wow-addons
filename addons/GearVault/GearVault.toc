@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: GearVault
 ## Notes: Virtual equipment sets, comparison and read-only bank cache.
-## Version: 1.1.0
+## Version: 1.1.1
 ## OptionalDeps: SmartSort, FlareUI
 ## SavedVariablesPerCharacter: GearVaultDB
 Score.lua

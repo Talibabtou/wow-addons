@@ -1,3 +1,7 @@
+1.1.1 — Bank cache button visibility
+- Hide the Bank button while the real bank is open. Restore it when the bank closes; manual opening via /gv or minimap outside the bank is unchanged.
+- No changes to SmartSort, saved data or equipment sets.
+
 1.1.0 — Independent SmartSort addon
 - GearVault owns equipment sets, score, comparison, bank cache and preset markers.
 - Optional SmartSortAPI v1 provider for preset-aware sorting, hover and set transfers.

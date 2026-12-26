@@ -460,7 +460,7 @@ refresh=function()
 end
 -- Independent read-only view, never a native bank item button. It is not
 -- included in SmartSort discovery, and never invokes an inventory action.
-local cache,cacheRendered,cacheLayout
+local cache,cacheRendered,cacheLayout,cacheToggle
 local CACHE_COLS,CACHE_CELL,CACHE_GAP=9,32,4
 local function cacheLayoutFor(items,layout)
     if type(layout)=='table' and #layout>0 then return layout,false end
@@ -537,6 +537,8 @@ local function cacheTab(i)
 end
 updateBankCache=function()
     if not frame or not db then return end
+    -- The cached bank is only useful when the real bank is closed.
+    if cacheToggle then cacheToggle:SetShown(not bankOpen) end
     if bankOpen or not frame:IsShown() or not db.showBankCache then if cache then cache:Hide() end; return end
     if not cache then makeBankCache() end
     local items=db.bank or {}
@@ -666,7 +668,7 @@ makeFrame=function()
     frame:SetHeight(635)
     local hint=frame:CreateFontString(nil,'ARTWORK','GameFontHighlightSmall'); hint:SetPoint('BOTTOMLEFT',16,13); hint:SetText(T('Glisser-déposer · Clic droit : retirer','Drag and drop · Right click: remove'))
     local pvp=CreateFrame('Button',nil,frame,'UIPanelButtonTemplate'); pvp:SetSize(90,22); pvp:SetPoint('BOTTOMRIGHT',-13,8)
-    local cacheToggle=CreateFrame('Button',nil,frame,'UIPanelButtonTemplate'); cacheToggle:SetSize(72,20)
+    cacheToggle=CreateFrame('Button',nil,frame,'UIPanelButtonTemplate'); cacheToggle:SetSize(72,20)
     -- Align the two title-bar controls by their vertical centers.
     if frame.CloseButton then
         cacheToggle:SetPoint('RIGHT',frame.CloseButton,'LEFT',-4,0)
