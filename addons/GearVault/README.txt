@@ -1,3 +1,10 @@
+1.0.1 — Bank sorting acknowledgement fix
+- Bank-only transaction acknowledgement handles delayed cursor/slot updates, equivalent shortened cursor links, completed swaps and temporarily missing GUIDs for distinguishable items.
+- Retry an unchanged bank action without waiting on the unrelated source lock; do not retry an action with a partial acknowledgement.
+- Bank pacing remains adaptive with a 120 ms minimum and 150 ms default. Bag pacing and explicit set transfers are unchanged.
+- On interruption, the bank sort tooltip reports the actual pending phase and source/destination slots.
+- 15 targeted Lua mock tests pass, including complete multi-tab sorts, bag regression and no-op on sorted inventories. Live Forever bank behavior remains unverified.
+
 1.0.0 — Stable release
 - Align the bank cache button with the close button in the GearVault title bar.
 - Preserve RC8 behavior and existing SavedVariables.
