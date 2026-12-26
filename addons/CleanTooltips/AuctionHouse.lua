@@ -138,12 +138,17 @@ local function apply()
     local newOptions,newScan,newProgress,newStatus
     walk(source,function(o)
         local t=text(o):lower()
+        -- The native scan status owns an anonymous Text font string, initially empty.
+        if o.Text and o.ReceiveEvent and AuctionatorFullScanStatusMixin
+            and o.ReceiveEvent == AuctionatorFullScanStatusMixin.ReceiveEvent then
+            newProgress = o.Text
+        end
         local name=(o.GetName and o:GetName() or ''):lower()
         if o.IsObjectType and o:IsObjectType('Button') then
             if t=='options' or t=='option' then newOptions=o end
             if t=='analyse complète' or t=='full scan' or t=='full scan now' or name:find('fullscanbutton',1,true) then newScan=o end
         elseif o.IsObjectType and o:IsObjectType('FontString') then
-            if t:match('%d+[%.,]?%d*%s*%%') or name:find('progress',1,true) then newProgress=o end
+            -- Prefer the actual scan-status mixin, not unrelated percentage labels.
         elseif o.IsObjectType and o:IsObjectType('StatusBar') then newStatus=o end
     end)
     -- Do not remove access to the original page if discovery failed.
