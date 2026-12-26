@@ -3,6 +3,14 @@ local bar, pending, applying
 local hidden = setmetatable({}, {__mode='k'})
 local hooked = setmetatable({}, {__mode='k'})
 local source, options, scan, progress, status
+local cancelPage
+local watchedPages = setmetatable({}, {__mode="k"})
+local function refreshVisibility()
+    if not bar then return end
+    local visible = not (cancelPage and cancelPage:IsShown())
+    bar.scan:SetShown(visible)
+    bar.percent:SetShown(visible)
+end
 local function text(o)
     if not o or not o.GetText then return '' end
     local s = o:GetText()
@@ -121,7 +129,14 @@ local function apply()
     end
     for _,tab in ipairs(discard) do hide(tab) end
     hide(main)
+    cancelPage = cancel.frameRef
+    if cancelPage and not watchedPages[cancelPage] then
+        watchedPages[cancelPage] = true
+        cancelPage:HookScript("OnShow", refreshVisibility)
+        cancelPage:HookScript("OnHide", refreshVisibility)
+    end
     bar:Show()
+    refreshVisibility()
     refresh()
     applying=false
 end
