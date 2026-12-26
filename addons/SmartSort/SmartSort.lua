@@ -690,20 +690,20 @@ invalidateSortState=function(scope)
     else dirty.bags=true; dirty.bank=true; states.bags=nil; states.bank=nil end
 end
 local function clone(r,count) if count==0 then return false end; local x={}; for k,v in pairs(r) do x[k]=v end; x.count=count; return x end
-local function canonicalBankKey(k)
+local function canonicalMoveKey(k)
     if not k then return nil end
     -- Some bank cursor links omit trailing empty/zero fields.
     local previous
     repeat previous=k; k=k:gsub(':0*$', '') until previous==k
     return k
 end
-local function cursorMatches(r,bank)
+local function cursorMatches(r,relaxed)
     if not r then return false end
     local typ,id,link=GetCursorInfo()
     if typ~='item' then return false end
     local k=B.key(link)
     if k==r.key or (not link and id==r.id) then return true end
-    if bank then return (not k and id==r.id) or (k~=nil and canonicalBankKey(k)==canonicalBankKey(r.key)) end
+    if relaxed then return (not k and id==r.id) or (k~=nil and canonicalMoveKey(k)==canonicalMoveKey(r.key)) end
     return false
 end
 local function sameSlot(p,expected,strict,allowLocked)
@@ -712,20 +712,20 @@ local function sameSlot(p,expected,strict,allowLocked)
     if r and expected and expected.guid and (strict or expected.pin) and r.guid~=expected.guid then return false end
     return equal(r,expected)
 end
--- Bank records can temporarily omit GUIDs even after the slot content is
+-- Inventory records can temporarily omit GUIDs even after the slot content is
 -- visible. Only use key/count as a fallback for distinguishable items; never
 -- accept a different known GUID or conflate two identical equipment copies.
 local function moveSlot(m,p,expected,strict,allowLocked)
-    if not m.bank then return sameSlot(p,expected,strict,allowLocked) end
+    if not m.relaxed then return sameSlot(p,expected,strict,allowLocked) end
     local r,err=itemAt(p.bag,p.slot)
     if err or r==nil or (r and r.locked and not allowLocked) then return false end
     if not r or not expected then return r==expected end
-    if canonicalBankKey(r.key)~=canonicalBankKey(expected.key) or r.count~=expected.count then return false end
+    if canonicalMoveKey(r.key)~=canonicalMoveKey(expected.key) or r.count~=expected.count then return false end
     if r.bound~=nil and expected.bound~=nil and r.bound~=expected.bound then return false end
     local stack=(expected.max or 1)>1 or expected.count>1
     if not stack or strict or expected.pin then
         if r.guid and expected.guid and r.guid~=expected.guid then return false end
-        if expected.guid and not r.guid and m.a and m.b and canonicalBankKey(m.a.key)==canonicalBankKey(m.b.key) then return false end
+        if expected.guid and not r.guid and m.a and m.b and canonicalMoveKey(m.a.key)==canonicalMoveKey(m.b.key) then return false end
     end
     return true
 end
@@ -733,8 +733,8 @@ local function finalMove(m,j)
     return not GetCursorInfo() and moveSlot(m,m.src,m.ea,j.transfer,not j.transfer) and moveSlot(m,m.dst,m.eb,j.transfer,not j.transfer)
 end
 local function pickup(p) return pcall(C.PickupContainerItem,p.bag,p.slot) end
-local function recover(r,bank)
-    if r and cursorMatches(r,bank) then pcall(ClearCursor) end
+local function recover(r,relaxed)
+    if r and cursorMatches(r,relaxed) then pcall(ClearCursor) end
 end
 stop=function(reason,completed)
     if not job then return end
@@ -748,7 +748,7 @@ stop=function(reason,completed)
             if lockMatches(bp,m.b) then moveHints[bp]={k=sk,untilTime=GetTime()+12} end
         end
         if m.owned then
-            if m.phase=='swapped' and m.b and cursorMatches(m.b,m.bank) then recover(m.b,m.bank) else recover(m.owned,m.bank) end
+            if m.phase=='swapped' and m.b and cursorMatches(m.b,m.relaxed) then recover(m.b,m.relaxed) else recover(m.owned,m.relaxed) end
         end
     end
     if previous.transfer and not previous.transferDone and SS.SetTransferStatus then
@@ -765,7 +765,7 @@ stop=function(reason,completed)
     if updateSortControls then updateSortControls() end
     msg(reason or T('Rangement terminé.','Sorting complete.'))
 end
--- Bank slots may remain locked or report the old state until a server reply.
+-- Slots may remain locked or report the old state until a server reply.
 -- Keep the transaction alive until cursor/contents acknowledge the action.
 -- Retry a drop only after an observed lock clears with no observable effect.
 local BANK_TIMEOUT=12
@@ -774,7 +774,7 @@ local function busySlot(p)
     local r,err=itemAt(p.bag,p.slot)
     return err or (r and r.locked) or false
 end
--- Learn an action interval per inventory, not a fixed pause per move.
+-- Learn a delay between completed transactions, independently per inventory.
 -- An API call returning normally is not an acknowledgement.
 local MIN_PACE,MAX_PACE,START_PACE=.015,.8,.06
 local BANK_MIN_PACE,BANK_START_PACE=.015,.12
@@ -795,7 +795,7 @@ local function paceReady(j)
 end
 local function unchanged(m,a)
     if a.carried then
-        if not cursorMatches(a.carried,m.bank) then return false end
+        if not cursorMatches(a.carried,m.relaxed) then return false end
     elseif GetCursorInfo() then return false end
     return moveSlot(m,m.src,a.src,true,true) and moveSlot(m,m.dst,a.dst,true,true)
 end
@@ -806,7 +806,7 @@ local function issue(j,m,slot,carried,fn)
     if se or de or src==nil or dst==nil then return false end
     local now=GetTime()
     m.action={slot=slot,carried=carried,src=src,dst=dst,fn=fn,at=now,tries=1}
-    j.nextActionAt=now+j.pace
+    -- No pacing inside an acknowledged transaction.
     -- pcall success alone does not mean the client accepted the operation.
     return fn()
 end
@@ -819,17 +819,17 @@ local function checkAction(j,m)
     local dst,de=itemAt(m.dst.bag,m.dst.slot)
     if se or de or src==nil or dst==nil then return 'wait' end
     if not unchanged(m,a) then
-        -- Bank slot and cursor updates may arrive separately. Do not lose
+        -- Slot and cursor updates may arrive separately. Do not lose
         -- the retry record just because one slot has changed before the
         -- corresponding cursor acknowledgement. Never replay a partial state.
-        if m.bank then
+        if m.relaxed then
             local acknowledged
             if m.phase=='picked' then acknowledged=cursorMatches(m.a,true)
             elseif m.phase=='swapped' then acknowledged=cursorMatches(m.b,true)
             elseif m.phase=='placed' then acknowledged=not GetCursorInfo() end
             if not acknowledged then return 'wait' end
         end
-        m.action=nil; learn(j,false); return 'ok'
+        m.action=nil; return 'ok'
     end
     local now=GetTime()
     if now-a.at<math.max(.25,j.pace*2) then return 'wait' end
@@ -837,17 +837,17 @@ local function checkAction(j,m)
     -- both slots to settle before treating an unchanged action as refused.
     if not a.slowed then
         learn(j,true); a.slowed=true
-        j.nextActionAt=math.max(j.nextActionAt or 0,now+j.pace)
+        a.retryAt=now+j.pace; m.hadRetry=true
     end
-    -- While holding a bank item the pickup origin can remain locked until
+    -- While holding an item the pickup origin can remain locked until
     -- the drop is accepted. Waiting for that unrelated lock deadlocks retries.
     local busy
-    if m.bank then busy=busySlot(a.slot) else busy=busySlot(m.src) or busySlot(m.dst) end
-    if busy or not paceReady(j) then return 'wait' end
+    if m.relaxed then busy=busySlot(a.slot) else busy=busySlot(m.src) or busySlot(m.dst) end
+    if busy or now<(a.retryAt or 0)-.00001 then return 'wait' end
     if a.tries>=7 then return 'refused' end
     if not unchanged(m,a) then m.action=nil; return 'ok' end
     a.at=now; a.tries=a.tries+1; a.slowed=nil
-    j.nextActionAt=now+j.pace
+    a.retryAt=nil
     if not a.fn() then return 'refused' end
     return 'wait'
 end
@@ -858,10 +858,9 @@ local function advancePhase(j)
         m.phase=nextPhase; m.owned=owned; m.phaseStarted=GetTime(); m.deadline=m.phaseStarted+BANK_TIMEOUT
     end
     if GetTime()>m.deadline then return 'timeout' end
-    -- A completed bank exchange can be acknowledged as a single update,
+    -- A completed exchange can be acknowledged as a single update,
     -- including clients that return the displaced item directly to the origin.
-    if m.bank and m.phase~='ready' and finalMove(m,j) then
-        if m.action then learn(j,false) end
+    if m.relaxed and m.phase~='ready' and finalMove(m,j) then
         phase('placed',nil); m.action=nil
     end
     if not j.transfer then
@@ -872,10 +871,10 @@ local function advancePhase(j)
         if GetCursorInfo() then return 'changed' end
         if not moveSlot(m,m.src,m.a,j.transfer) or not moveSlot(m,m.dst,m.b,j.transfer) then
             -- The previous transaction may have unlocked its two slots before
-            -- other bank slots have settled. Wait, without issuing another move.
+            -- other slots have settled. Wait, without issuing another move.
             local a,ae=itemAt(m.src.bag,m.src.slot)
             local b,be=itemAt(m.dst.bag,m.dst.slot)
-            if m.bank or ae or be or (a and a.locked) or (b and b.locked) then return 'wait' end
+            if m.relaxed or ae or be or (a and a.locked) or (b and b.locked) then return 'wait' end
             return 'changed'
         end
         if j.transfer then
@@ -884,7 +883,6 @@ local function advancePhase(j)
             if (isPinned(m.src.bag,m.src.slot,m.a) and cfg.locks[pos(m.src.bag,m.src.slot)] or nil)~=m.a.pin then return 'changed' end
             if (isPinned(m.dst.bag,m.dst.slot,m.b) and cfg.locks[pos(m.dst.bag,m.dst.slot)] or nil)~=(m.b and m.b.pin or nil) then return 'changed' end
         end
-        if not paceReady(j) then return 'wait' end
         phase('picked',m.a)
         if not issue(j,m,m.src,nil,function()
             if m.amount and m.amount<m.a.count then
@@ -893,13 +891,13 @@ local function advancePhase(j)
             return pickup(m.src)
         end) then return 'refused' end
     elseif m.phase=='picked' then
-        if not cursorMatches(m.a,m.bank) then
+        if not cursorMatches(m.a,m.relaxed) then
             if GetCursorInfo() then return 'changed' end
             return 'wait'
         end
-        -- The bank cursor can update before its source slot. Do not issue the
+        -- The cursor can update before its source slot. Do not issue the
         -- next operation until the source reflects the pickup.
-        if m.bank then
+        if m.relaxed then
             local remaining=false
             if m.amount then remaining=clone(m.a,m.a.count-m.amount) end
             -- Some clients retain a locked source ghost until the drop.
@@ -912,28 +910,26 @@ local function advancePhase(j)
         end
         if not moveSlot(m,m.dst,m.b,j.transfer,not j.transfer) then
             local b,err=itemAt(m.dst.bag,m.dst.slot)
-            if m.bank or err or (b and b.locked) then return 'wait' end
+            if m.relaxed or err or (b and b.locked) then return 'wait' end
             return 'changed'
         end
-        if not paceReady(j) then return 'wait' end
         phase(m.b and not m.amount and 'swapped' or 'placed',m.a)
         if not issue(j,m,m.dst,m.a,function() return pickup(m.dst) end) then return 'refused' end
-        if m.phase=='swapped' and cursorMatches(m.b,m.bank) then m.owned=m.b end
+        if m.phase=='swapped' and cursorMatches(m.b,m.relaxed) then m.owned=m.b end
     elseif m.phase=='swapped' then
-        if not cursorMatches(m.b,m.bank) then
-            if GetCursorInfo() and not cursorMatches(m.a,m.bank) then return 'changed' end
+        if not cursorMatches(m.b,m.relaxed) then
+            if GetCursorInfo() and not cursorMatches(m.a,m.relaxed) then return 'changed' end
             return 'wait'
         end
         m.owned=m.b
         -- Visible contents, not a lingering lock on the other slot, are the
         -- prerequisite for returning the displaced item to the empty source.
         if not moveSlot(m,m.src,false,false,not j.transfer) or not moveSlot(m,m.dst,m.a,not not m.a.pin,not j.transfer) then return 'wait' end
-        if not paceReady(j) then return 'wait' end
         phase('placed',m.b)
         if not issue(j,m,m.src,m.b,function() return pickup(m.src) end) then return 'refused' end
     elseif m.phase=='placed' then
         if GetCursorInfo() then
-            if not m.owned or not cursorMatches(m.owned,m.bank) then return 'changed' end
+            if not m.owned or not cursorMatches(m.owned,m.relaxed) then return 'changed' end
             return 'wait'
         end
         m.owned=nil
@@ -957,7 +953,7 @@ local function advancePhase(j)
                 end
                 land(sk,bp,m.src); land(dk,ap,m.dst)
             end
-            if m.bank then
+            if m.relaxed then
                 -- Keep planned metadata/category/pin while adopting the exact
                 -- link and GUID currently reported at the acknowledged slots.
                 local function adopt(expected,p)
@@ -979,6 +975,10 @@ local function advancePhase(j)
                 if not m.eb and m.ea then j.emptyGuards[m.dst]=m.src end
             end
             j.bankMove=nil; j.moves=j.moves+1
+            if not j.transfer then
+                if not m.hadRetry then learn(j,false) end
+                j.nextActionAt=GetTime()+j.pace
+            end
             return 'done'
         end
         return 'wait'
@@ -1041,7 +1041,7 @@ local function bankBegin(j,si,di,amount)
     elseif b and identity(a,b,true) and (a.max>1 or b.max>1) and b.count<b.max then
         if a.count==a.max then src,dst=dst,src; a,b=b,a; ea,eb=b,a else return false end
     end
-    j.bankMove={src=src,dst=dst,a=a,b=b,ea=ea,eb=eb,amount=amount,bank=j.scope=='bank' and not j.transfer,phase='ready',deadline=GetTime()+BANK_TIMEOUT}
+    j.bankMove={src=src,dst=dst,a=a,b=b,ea=ea,eb=eb,amount=amount,relaxed=not j.transfer,phase='ready',deadline=GetTime()+BANK_TIMEOUT}
     return true
 end
 local function bankFailure(result)
@@ -1123,8 +1123,9 @@ local function nextDelay(j)
     if not j.waiting then return 0 end
     if j.transfer then return .08 end
     local m=j.bankMove
-    if m and not m.action and (j.nextActionAt or 0)>GetTime() then
-        return math.max(.015,math.min(.1,j.nextActionAt-GetTime()))
+    local wake=(m and m.action and m.action.retryAt) or (not m and j.nextActionAt)
+    if wake and wake>GetTime() then
+        return math.max(.001,math.min(.1,wake-GetTime()))
     end
     return .03
 end
@@ -1157,8 +1158,8 @@ local function availableNow(j)
         -- lock. Try the drop and use that lock only as a fallback retry hint.
         local partner=guards[p]
         if partner and not busySlot(partner) then guards[p]=nil end
-        if j.scope=='bank' and not j.transfer then
-            checked[p]=moveSlot({bank=true,a=p.item},p,p.item,false,false) and true or false
+        if not j.transfer then
+            checked[p]=moveSlot({relaxed=true,a=p.item},p,p.item,false,false) and true or false
         else checked[p]=sameSlot(p,p.item) and true or false end
         if checked[p] then
             for empty,other in pairs(guards) do if other==p then guards[empty]=nil end end
@@ -1170,10 +1171,9 @@ end
 local function allContentsMatch(j)
     for _,part in ipairs(j.parts or {j.list}) do
         for _,p in ipairs(part) do
-            if j.scope=='bank' then
-                -- The initial and final slot identities are already checked at
-                -- each move. Retain the strict final pin verification if GUIDs exist.
-                if not moveSlot({bank=true,a=p.item},p,p.item,false,true) then return false end
+            if not j.transfer then
+                -- Same acknowledgement for both inventories; reject differing known GUIDs.
+                if not moveSlot({relaxed=true,a=p.item},p,p.item,false,true) then return false end
             elseif not sameSlot(p,p.item,false,true) then return false end
         end
     end
@@ -1220,6 +1220,9 @@ local function stepOnce(j)
         markWait(j,'slots')
         if GetTime()-j.waitSince>BANK_TIMEOUT then endWait(j); stop(bankFailure('timeout')); return end
         scheduleStep(j); return
+    end
+    if not paceReady(j) then
+        markWait(j,'pace'); scheduleStep(j); return
     end
     endWait(j)
     if not bankBegin(j,si,di,amount) then stop(bankFailure('refused')); return end
