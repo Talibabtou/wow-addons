@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: CleanTooltips
+## Notes: Removes tooltip hints and simplifies the auction house.
+## Author: Tali
+## Version: 1.2.0
+## OptionalDeps: FlareUI, Auctionator
+
+CleanTooltips.lua
+
+AuctionHouse.lua
