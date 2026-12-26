@@ -26,6 +26,7 @@ local pendingItemIDs={}
 local optionRun
 local heldPin
 local moveHints=setmetatable({},{__mode="k"})
+local missingSince=setmetatable({},{__mode="k"})
 local layoutDirty=true
 local altClicksActive=false
 local visibleSlots={}
@@ -98,7 +99,17 @@ reconcileLocks=function()
     for _,b in ipairs(B.bagIDs(false)) do accessible[b]=true end
     if B.bankOpen() then for _,b in ipairs(B.bagIDs(true)) do accessible[b]=true end end
     local old=cfg.locks; local out,missing={},{}; local unsettled=false
+    local function equipmentSlot(k) return k and tonumber(k:match('^e:(%d+)$')) end
     local function read(k)
+        if not k then return nil end
+        local e=equipmentSlot(k)
+        if e then
+            local link=safe(GetInventoryItemLink,'player',e)
+            local key=B.key(link)
+            if key then return {key=key,link=link,id=tonumber(key:match('^item:(%d+)')),guid=B.guid(nil,e)} end
+            if safe(GetInventoryItemID,'player',e) then return nil end
+            return false
+        end
         local b,s=splitPos(k)
         if not b or not accessible[b] then return nil end
         local n=safe(C.GetContainerNumSlots,b)
@@ -107,48 +118,84 @@ reconcileLocks=function()
         return itemAt(b,s)
     end
     local function place(k,l,r)
-        if not out[k] then
-            if r then l.guid=r.guid or l.guid; l.key=r.key; l.bound=r.bound; l.id=r.id end
-            out[k]=l
-        end
-        moveHints[l]=nil
+        if out[k] then return false end
+        if r then l.guid=r.guid or l.guid; l.key=r.key; l.bound=r.bound; l.id=r.id or l.id end
+        out[k]=l
+        moveHints[l]=nil; missingSince[l]=nil
+        return true
     end
     for k,l in pairs(old) do
-        local b=splitPos(k); local r=read(k); local hint=moveHints[l]; local dest=hint and read(hint.k)
+        local b=splitPos(k); local e=equipmentSlot(k); local r=read(k); local hint=moveHints[l]; local dest=hint and read(hint.k)
         -- A merge can replace the source GUID. Only accept that on an
         -- explicitly observed destination, never on a random identical stack.
         local destMatch=dest and (lockMatches(l,dest) or (l.stack and l.key==dest.key))
-        if not accessible[b] and not hint then
+        if not e and not accessible[b] and not hint then
             out[k]=l -- closed bank: no search or pruning
-        elseif hint and hint.k~=k and destMatch and not lockMatches(l,r) then
+        elseif hint and hint.k and hint.k~=k and destMatch and not lockMatches(l,r) then
             place(hint.k,l,dest)
         elseif lockMatches(l,r) then
+            -- A right-click bank move may be acknowledged asynchronously.
             place(k,l,r)
-        elseif r==nil and not destMatch then
-            missing[#missing+1]={k=k,l=l,keep=true}
+            if hint and hint.bank and GetTime()<hint.untilTime then moveHints[l]=hint end
         else
-            missing[#missing+1]={k=k,l=l,keep=hint~=nil}
+            missing[#missing+1]={k=k,l=l,equipped=e~=nil}
         end
     end
-    local wanted={}
-    for _,m in ipairs(missing) do if m.l.guid then wanted[m.l.guid]=true end end
-    local found={}
-    if next(wanted) then
+    local wanted,needFallback={},false
+    for _,m in ipairs(missing) do
+        local hint=moveHints[m.l]
+        if m.l.guid then wanted[m.l.guid]=true end
+        if not m.l.guid or (hint and hint.bank and m.l.stack) then needFallback=true end
+    end
+    local found,candidates={},{}
+    local function consider(k,guid)
+        if guid and wanted[guid] then found[guid]=k end
+        if needFallback then
+            local r=read(k)
+            if r then candidates[#candidates+1]={k=k,r=r} end
+        end
+    end
+    if next(wanted) or needFallback then
         for b in pairs(accessible) do
-            for slot=1,(safe(C.GetContainerNumSlots,b) or 0) do
-                local guid=B.guid(b,slot)
-                if guid and wanted[guid] then found[guid]=pos(b,slot) end
+            for slot=1,(safe(C.GetContainerNumSlots,b) or 0) do consider(pos(b,slot),B.guid(b,slot)) end
+        end
+        for _,slot in ipairs(B.slots or {}) do consider('e:'..slot,B.guid(nil,slot)) end
+    end
+    local function fallback(m)
+        local hint=moveHints[m.l]; local target,ambiguous
+        for _,c in ipairs(candidates) do
+            local e=equipmentSlot(c.k); local b=splitPos(c.k)
+            local oppositeBank=hint and hint.bank and b and hint.targetBags[b]
+            local before=oppositeBank and hint.before and hint.before[c.k]
+            local bankMatch=oppositeBank and hint.before and c.r.key==m.l.key
+                and (m.l.bound==nil or c.r.bound==nil or m.l.bound==c.r.bound)
+                and (not before or c.r.count>before)
+            local equipmentMove=not hint or not hint.bank
+            equipmentMove=equipmentMove and not m.l.guid and ((m.equipped and not e) or (not m.equipped and e))
+            if c.k~=m.k and not out[c.k] and not old[c.k] and (bankMatch or (equipmentMove and lockMatches(m.l,c.r))) then
+                if target then ambiguous=true; break end
+                target=c.k
             end
         end
+        if not ambiguous then return target end
     end
     for _,m in ipairs(missing) do
-        local k,l=m.k,m.l; local target=l.guid and found[l.guid]; local r=target and read(target)
-        if target and lockMatches(l,r) then place(target,l,r)
-        elseif m.keep then
-            local hint=moveHints[l]
-            if hint and (safe(GetTime) or 0)>hint.untilTime then moveHints[l]=nil; hint=nil end
+        local k,l=m.k,m.l
+        local hint=moveHints[l]
+        local target=l.guid and found[l.guid]
+        local inferred=false
+        if not target and (not l.guid or (hint and hint.bank and l.stack)) then target=fallback(m); inferred=target~=nil end
+        local r=target and read(target)
+        if target and r and (lockMatches(l,r) or inferred) and place(target,l,r) then
+            -- Equipped positions are persisted as e:<inventory slot>.
+        else
+            local hint=moveHints[l]; local now=GetTime()
+            if hint and now>hint.untilTime then moveHints[l]=nil; hint=nil end
             if hint then unsettled=true end
-            if (hint or read(k)==nil) and not out[k] then out[k]=l end
+            -- Equipment and bag events may arrive in different frames.
+            -- Keep the old pin briefly instead of deleting it during that gap.
+            missingSince[l]=missingSince[l] or now
+            if (hint or read(k)==nil or now-missingSince[l]<2) and not out[k] then out[k]=l end
         end
     end
     cfg.locks=out
@@ -1078,22 +1125,47 @@ local function createWidget(f)
     click.GetID=function() local _,s=B.buttonPos(f,validBags()); return s or 0 end
     if click.RegisterForDrag then click:RegisterForDrag('LeftButton') end
     local function handle(_,button,drag)
-        if button~='LeftButton' or not cfg or job or InCombatLockdown() then return end
-        local b,s=B.buttonPos(f,validBags()); if not b or not f:IsVisible() then return end
+        if (button~='LeftButton' and button~='RightButton') or not cfg or job or InCombatLockdown() then return end
+        local valid=validBags(); local b,s=B.buttonPos(f,valid); if not b or not f:IsVisible() then return end
         local r=itemAt(b,s); local pinned=isPinned(b,s,r)
-        if altLockActive() and not GetCursorInfo() and not drag then togglePin(b,s); return end
-        if not r then return end
         local typ=GetCursorInfo()
         local modified=(IsControlKeyDown and IsControlKeyDown()) or (IsShiftKeyDown and IsShiftKeyDown())
-        if modified and r.link and HandleModifiedItemClick and not drag then safe(HandleModifiedItemClick,r.link); return end
+        if button=='RightButton' then
+            if not pinned or drag or typ or modified or (IsAltKeyDown and IsAltKeyDown()) or (SpellIsTargeting and SpellIsTargeting()) then return end
+            if not B.bankOpen() or not scopeAllowed('bank') or merchantOpen() then return end
+            -- Let the original bag/bank item button execute its native bank
+            -- transfer, including client-specific bank tab routing. Never use
+            -- an unrestricted UseContainerItem fallback outside the bank.
+            local targets={}
+            for id,scope in pairs(valid) do if scope~=valid[b] then targets[id]=true end end
+            local pin=cfg.locks[pos(b,s)]
+            local before
+            if not pin.guid or pin.stack then
+                before={}
+                for id in pairs(targets) do
+                    for slot=1,(safe(C.GetContainerNumSlots,id) or 0) do
+                        local other=itemAt(id,slot)
+                        if other and other.key==pin.key then before[pos(id,slot)]=other.count end
+                    end
+                end
+            end
+            moveHints[pin]={bank=true,targetBags=targets,before=before,untilTime=GetTime()+12}
+            if type(f.Click)=='function' then safe(f.Click,f,'RightButton')
+            else local handler=safe(f.GetScript,f,'OnClick'); if handler then safe(handler,f,'RightButton',false) end end
+            invalidateSortState(); queueUI(false)
+            return
+        end
+        if altLockActive() and not typ and not drag then togglePin(b,s); return end
+        if not r and not (typ=='item' and w.pinned) then return end
+        if modified and r and r.link and HandleModifiedItemClick and not drag then safe(HandleModifiedItemClick,r.link); return end
         -- The slot overlay can still be visible for one frame after a pickup.
         -- Do not swallow a legitimate drop back into that now-empty slot.
         if (not pinned and not (typ=='item' and w.pinned)) or merchantOpen() then return end
         if modified then return end
         if SpellIsTargeting and SpellIsTargeting() then return end
         if typ and typ~='item' then return end
-        -- Only a manual left click / drag can move protected items. Right
-        -- click is swallowed; action bar and global item-use APIs are untouched.
+        -- Manual movement stays available; right-click is only forwarded in
+        -- the personal-bank context. Action bar and item-use APIs untouched.
         safe(C.PickupContainerItem,b,s)
     end
     click:SetScript('OnClick',function(self,button) handle(self,button,false) end)
@@ -1181,6 +1253,25 @@ refreshHover=function()
         end
     end
 end
+local function positionSortIndicator(v)
+    local search
+    if v.scope=='bank' then
+        local panel=(_G.BankFrame and _G.BankFrame.BankPanel) or _G.BankPanel
+        local candidate=panel and panel.SearchBox
+        if candidate and candidate.IsVisible and candidate:IsVisible() then search=candidate else search=_G.BankItemSearchBox end
+    else
+        search=_G.BagItemSearchBox or (_G.ContainerFrameCombinedBags and _G.ContainerFrameCombinedBags.SearchBox)
+    end
+    if search and (not search.IsVisible or not search:IsVisible()) then search=nil end
+    local offset=-8
+    local clear=search and (search.clearButton or search.ClearButton)
+    if (type(clear)=='table' or type(clear)=='userdata') and clear.IsShown and clear:IsShown() then offset=-25 end
+    if v.search==search and v.indicatorOffset==offset then return end
+    v.search=search; v.indicatorOffset=offset
+    v.indicator:ClearAllPoints()
+    if search then v.indicator:SetPoint('RIGHT',search,'RIGHT',offset,0)
+    else v.indicator:SetPoint('RIGHT',v.overlay,'LEFT',-4,0) end
+end
 local function attachSort(f,scope)
     if not f or (type(f)~='table' and type(f)~='userdata') or sortButtons[f] or not f.GetObjectType or f:GetObjectType()~='Button' then return end
     -- Overlay the exact native button rather than taint its original script or globally override SortBags/SortBank.
@@ -1217,6 +1308,7 @@ local function attachSort(f,scope)
     end)
     b:SetScript('OnLeave',function(self) if GameTooltip:IsOwned(self) then GameTooltip:Hide() end end)
     sortButtons[f]={overlay=b,scope=scope,shade=shade,indicator=indicator}
+    positionSortIndicator(sortButtons[f])
 end
 local sortNames={AutoSortButton=true,SortButton=true,CleanupButton=true,CleanUpButton=true,SortBagsButton=true,SortBankButton=true,BagItemAutoSortButton=true,BankItemAutoSortButton=true,BankFrameAutoSortButton=true,BankFrameSortButton=true,BankAutoSortButton=true,BankFrameCleanUpButton=true,BankFrameCleanupButton=true}
 local function discoverSort()
@@ -1261,7 +1353,9 @@ end
 updateSortControls=function()
     for _,v in pairs(sortButtons) do
         v.shade:SetShown(job~=nil or (not dirty[v.scope] and states[v.scope]~='needed'))
-        v.indicator:SetShown(job~=nil and not job.transfer and job.scope==v.scope)
+        local showing=job~=nil and not job.transfer and job.scope==v.scope
+        if showing then positionSortIndicator(v) end
+        v.indicator:SetShown(showing)
         -- Hide a stale tooltip only when busy state changes, not on every refresh.
         local busy=job~=nil
         if v.busy~=busy then
@@ -1484,4 +1578,4 @@ events:SetScript('OnEvent',function(_,event,arg,success)
     end
 end)
 -- Expose pure helpers only to an opt-in test harness, never as gameplay globals.
-if GV.SmartSortTest then GV.SmartSortTest({planMerge=planMerge,planOrder=planOrder,nextSwap=nextSwap,equal=equal,category=category,init=init,defaults=defaults,bankBegin=bankBegin,bankAdvance=bankAdvance,step=step,start=start,snapshot=snapshot,discoverSort=discoverSort,sortButtons=sortButtons,scopeAllowed=scopeAllowed,eligible=eligible, membership=membership, virtualMembership=virtualMembership, widgets=widgets, virtualGlows=virtualGlows, reconcileLocks=reconcileLocks, observePickup=observePickup, protectDelete=protectDelete, isPinned=isPinned,inspectSortState=inspectSortState,updateSortState=updateSortState,invalidateSortState=invalidateSortState,states=states,transferPlan=transferPlan,attachSort=attachSort,stop=stop,updateSortControls=updateSortControls,nextDelay=nextDelay,lastSort=lastSort,job=function() return job end}) end
+if GV.SmartSortTest then GV.SmartSortTest({planMerge=planMerge,planOrder=planOrder,nextSwap=nextSwap,equal=equal,category=category,init=init,defaults=defaults,bankBegin=bankBegin,bankAdvance=bankAdvance,step=step,start=start,snapshot=snapshot,discoverSort=discoverSort,sortButtons=sortButtons,scopeAllowed=scopeAllowed,eligible=eligible, membership=membership, virtualMembership=virtualMembership, widgets=widgets, virtualGlows=virtualGlows, reconcileLocks=reconcileLocks, observePickup=observePickup, protectDelete=protectDelete, isPinned=isPinned,inspectSortState=inspectSortState,updateSortState=updateSortState,invalidateSortState=invalidateSortState,states=states,transferPlan=transferPlan,attachSort=attachSort,createWidget=createWidget,positionSortIndicator=positionSortIndicator,stop=stop,updateSortControls=updateSortControls,nextDelay=nextDelay,lastSort=lastSort,job=function() return job end}) end

@@ -661,7 +661,12 @@ makeFrame=function()
     local hint=frame:CreateFontString(nil,'ARTWORK','GameFontHighlightSmall'); hint:SetPoint('BOTTOMLEFT',16,13); hint:SetText(T('Glisser-déposer · Clic droit : retirer','Drag and drop · Right click: remove'))
     local pvp=CreateFrame('Button',nil,frame,'UIPanelButtonTemplate'); pvp:SetSize(90,22); pvp:SetPoint('BOTTOMRIGHT',-13,8)
     local cacheToggle=CreateFrame('Button',nil,frame,'UIPanelButtonTemplate'); cacheToggle:SetSize(72,20)
-    cacheToggle:SetPoint('TOPRIGHT',frame,'TOPRIGHT',-34,-4)
+    -- Align the two title-bar controls by their vertical centers.
+    if frame.CloseButton then
+        cacheToggle:SetPoint('RIGHT',frame.CloseButton,'LEFT',-4,0)
+    else
+        cacheToggle:SetPoint('TOPRIGHT',frame,'TOPRIGHT',-34,0)
+    end
     cacheToggle:SetFrameStrata(frame:GetFrameStrata())
     cacheToggle:SetFrameLevel(math.max(frame:GetFrameLevel()+15,frame.CloseButton and frame.CloseButton:GetFrameLevel()+2 or 0))
     local function updateCacheToggle()

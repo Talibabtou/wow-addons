@@ -1,3 +1,13 @@
+1.0.0 — Stable release
+- Align the bank cache button with the close button in the GearVault title bar.
+- Preserve RC8 behavior and existing SavedVariables.
+
+0.9.0-rc8 — Interface and lock continuity
+- Show the sorting indicator at the right edge of the native bag/bank search field, without editing the query. Fall back beside the sort button if the field is unavailable.
+- Preserve pins while an item is equipped and when it returns to a bag. Persist equipment positions and reconcile by GUID; use a unique matching item if no GUID is available.
+- Allow native right-click deposit/withdrawal of locked items while the personal bank is open. Retain the pin after acknowledgement; ordinary right-click use and selling remain blocked outside the bank.
+- Adaptive sorting engine unchanged from RC7. Ten targeted Lua mock tests pass; in-game behavior and final appearance still need validation.
+
 0.9.0-rc7 — Adaptive SmartSort
 - Start at a 60 ms action interval, learn per bags/bank, slow on an unchanged action, and accelerate after ten acknowledged actions (15–800 ms limits).
 - Retry an unchanged pickup, split, or drop even when no initial lock was visible. Compare both slot contents and the cursor before retrying; wait for visible locks and a grace interval. Stop on bounded failure or unexpected state rather than replaying a changed transaction.
@@ -40,7 +50,7 @@ Targeted changes in 0.9.0-rc1:
 - Hover highlighting now follows native item-set pieces (T0/T0.5, etc.) instead of GearVault custom sets only.
 - Comparison suppresses duplicate MP5 equip-effect lines when already represented numerically.
 
-GearVault 0.9.0-rc2 — pre-1.0 consolidation (Forever, Interface 16001)
+GearVault 1.0.0 (Forever, Interface 16001)
 
 Installation: replace Interface/AddOns/GearVault, keep WTF/SavedVariables intact.
 The original gear sets, bank cache, Score.lua and Compare.lua are preserved.
@@ -60,7 +70,7 @@ Other specialized bags and bags flagged Ignore Auto Sort are skipped. Sorting is
 Bag slots are ordered by screen position; bank slots by purchased tab and slot, independent of the displayed page. The keyring is excluded.
 FlareUI retains the native layout and NetWorth retains its money display. Keep FlareUI Sort Bags on Open OFF.
 Sorting pauses/stops on combat, occupied cursor, refused moves or bank closure.
-Click sort again to stop; completed moves are not undone. Do not manually move
+Use /gvsort stop to stop; completed moves are not undone. Do not manually move
 items while sorting. The native button overlay and live item movement need
 verification in the Forever client; /gvsort is available if a button is not detected.
 
