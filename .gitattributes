@@ -1,0 +1,5 @@
+# Les fichiers d’origine doivent rester identiques, même sur Windows.
+addons/** -text
+/docs/** text eol=lf
+/scripts/** text eol=lf
+/*.md text eol=lf
