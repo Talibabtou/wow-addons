@@ -1,0 +1,38 @@
+name: Validation
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: sudo apt-get update && sudo apt-get install -y lua5.4
+      - run: python3 scripts/verify.py
+      - run: python3 scripts/check.py
+      - run: python3 -m unittest discover -s tests -v
+      - run: lua5.4 addons/RaidRoster/Tests/test.lua addons/RaidRoster
+      - run: lua5.4 tests/sales.lua
+      - run: lua5.4 tests/sort.lua
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: py -3 -m unittest discover -s tests -v
+      - shell: pwsh
+        run: |
+          $bags = Join-Path $env:RUNNER_TEMP 'Interface/AddOns'
+          New-Item -ItemType Directory -Path $bags -Force
+          ./scripts/deploy.ps1 -AddOns $bags
+          ./scripts/deploy.ps1 -AddOns $bags -Addon SmartSort -Apply
+          ./scripts/deploy.ps1 -AddOns $bags -Addon SmartSort
