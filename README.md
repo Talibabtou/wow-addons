@@ -1,15 +1,21 @@
 # WoW Addons • Talibabtou
 
+[![Validation](https://github.com/Talibabtou/wow-addons/actions/workflows/check.yml/badge.svg)](https://github.com/Talibabtou/wow-addons/actions/workflows/check.yml)
+![Client](https://img.shields.io/badge/WoW_Forever-16001-315a74)
+![Langue](https://img.shields.io/badge/langue-frFR-427a52)
+
+[Guide Windows et publication](docs/DEVELOPPEMENT.md) · [API et performances](docs/API.md) · [Historique](docs/HISTORIQUE.md) · [Téléchargements](https://github.com/Talibabtou/wow-addons/releases)
+
 Extensions pour **WoW Forever**, client français. Chaque dossier sous [addons](addons/) correspond à un addon installable et garde sa propre version.
 
 | Addon | Dernière archive intégrée ici | Fonction |
 | --- | --- | --- |
-| [SmartSort](addons/SmartSort/) | 1.2.0 | Tri, cadenas et vente au marchand |
-| [GearVault](addons/GearVault/) | 1.1.4 | Ensembles, comparaisons et cache de banque |
-| [NetWorth](addons/NetWorth/) | 1.1.7 | Fortune et valeur des stocks |
-| [CleanTooltips](addons/CleanTooltips/) | 1.2.4 | Infobulles et interface de l’hôtel des ventes |
-| [CritShakeForever](addons/CritShakeForever/) | 1.0.1 Classic | Effet de caméra sur les coups critiques |
-| [RaidRoster](addons/RaidRoster/) | 0.1.0 alpha | Raids, inscriptions et calendrier de guilde en cours de test |
+| [SmartSort](docs/addons/SmartSort/README.md) · [code](addons/SmartSort/) | 1.2.0 | Tri, cadenas et vente au marchand |
+| [GearVault](docs/addons/GearVault/README.md) · [code](addons/GearVault/) | 1.1.4 | Ensembles, comparaisons et cache de banque |
+| [NetWorth](docs/addons/NetWorth/README.md) · [code](addons/NetWorth/) | 1.1.7 | Fortune et valeur des stocks |
+| [CleanTooltips](docs/addons/CleanTooltips/README.md) · [code](addons/CleanTooltips/) | 1.2.4 | Infobulles et interface de l’hôtel des ventes |
+| [CritShakeForever](docs/addons/CritShakeForever/README.md) · [code](addons/CritShakeForever/) | 1.0.1 Classic | Effet de caméra sur les coups critiques |
+| [RaidRoster](docs/addons/RaidRoster/README.md) · [code](addons/RaidRoster/) | 0.1.0 alpha | Raids, inscriptions et calendrier de guilde en cours de test |
 
 ## Installation manuelle
 
