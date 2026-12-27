@@ -1,0 +1,5 @@
+## Interface: 16001
+## Title: QuickTrack
+## Version: 1.3.2
+## OptionalDeps: Questie
+Core.lua

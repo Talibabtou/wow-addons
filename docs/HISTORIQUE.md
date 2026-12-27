@@ -17,6 +17,8 @@ Le catalogue décrit 52 versions de 9 modules issues de 51 ZIP de référence. U
 
 ## Pistes à compléter
 
+Le relevé du client confirme QuickTrack 1.3.2, MiniChart 2.1.2 et CleanTooltips 1.3.0, intégrés depuis les dossiers installés. Auctionator 360-Forever.0.2.2 et GoodDeals 1.5.0 restent hors dépôt public. Ces relevés ne fournissent aucune empreinte de ZIP original.
+
 Des échanges de décembre mentionnent QuickTrack 1.3.2, MiniChart 1.1.0, 1.2.0 et 2.0.2, NetWorth 1.1.4 et 1.1.5, CritShake 2.0.1, CleanTooltips 1.3.0 et Auctionator Forever 0.2.2. Ces indications restent à confronter aux archives originales. Il manque aussi plusieurs versions intermédiaires de GearVault, SmartSort 1.0.1 et CleanTooltips 1.2.2. L’ordre numérique ne suffit pas pour déduire la version installée.
 
 ## Vérifier un import

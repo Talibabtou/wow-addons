@@ -2,7 +2,7 @@
 
 Le module agit directement sur l’interface. Consulter une infobulle puis ouvrir plusieurs types d’offres à l’hôtel des ventes.
 
-Cette version adapte la présentation des contrôles Auctionator quand ils sont disponibles. La version installée peut être plus récente.
+En 1.3.0, le TOC charge uniquement CleanTooltips.lua. AuctionHouse.lua reste dans les sources historiques du dossier sans être chargé. Vérifier les contrôles de l’hôtel des ventes avec Auctionator Forever.
 
 ## Contrôle en jeu
 

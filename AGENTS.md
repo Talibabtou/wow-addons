@@ -16,6 +16,8 @@
 
 ## Git et livraison
 
+- Avant chaque PR, relire les audits ECC Tools des PR précédentes et les commentaires associés. Vérifier les constats pertinents dans les sources et les tests. Corriger les problèmes confirmés et expliquer dans la PR les recommandations écartées. Distinguer les contrôles neutres des échecs.
+
 - Utiliser une branche courte par changement. Garder les commits ciblés, par exemple `fix(SmartSort): préserver les cadenas pendant une vente`.
 - Pour une restauration, conserver les octets d’origine, les crédits et le numéro du TOC. Distinguer une version rapportée d’une source vérifiée. Ne pas inventer de date ou d’auteur.
 - Pour une nouvelle livraison, mettre à jour uniquement la version du module et son journal. Préférer les tags `NomAddon/vX.Y.Z`. Ne pas déplacer un tag publié.

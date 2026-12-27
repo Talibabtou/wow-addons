@@ -1,0 +1,11 @@
+## Interface: 16001
+## Title: MiniChart
+## Notes: Historique Auctionator dans la fiche d'achat de l'hôtel des ventes.
+## Author: Tali
+## Version: 2.1.2
+## Dependencies: Auctionator
+## SavedVariables: MiniChartDB
+Data.lua
+Market.lua
+Chart.lua
+Core.lua
