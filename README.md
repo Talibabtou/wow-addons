@@ -8,16 +8,18 @@
 
 Extensions pour **WoW Forever**, client français. Chaque dossier sous [addons](addons/) correspond à un addon installable et garde sa propre version.
 
-| Addon | Version intégrée | Fonction |
-| --- | --- | --- |
-| [SmartSort](docs/addons/SmartSort/README.md) · [code](addons/SmartSort/) | 1.2.0 | Tri, cadenas et vente au marchand |
-| [GearVault](docs/addons/GearVault/README.md) · [code](addons/GearVault/) | 1.1.4 | Ensembles, comparaisons et cache de banque |
-| [NetWorth](docs/addons/NetWorth/README.md) · [code](addons/NetWorth/) | 1.1.7 | Fortune et valeur des stocks |
-| [CleanTooltips](docs/addons/CleanTooltips/README.md) · [code](addons/CleanTooltips/) | 1.3.0 | Infobulles sans chargement du module HV |
-| [MiniChart](docs/addons/MiniChart/README.md) · [code](addons/MiniChart/) | 2.1.2 | Historique des prix à l’hôtel des ventes avec Auctionator |
-| [QuickTrack](docs/addons/QuickTrack/README.md) · [code](addons/QuickTrack/) | 1.3.2 | Suivi des quêtes par zone, compatible avec Questie |
-| [CritShakeForever](docs/addons/CritShakeForever/README.md) · [code](addons/CritShakeForever/) | 1.0.1 Classic | Effet de caméra sur les coups critiques |
-| [RaidRoster](docs/addons/RaidRoster/README.md) · [code](addons/RaidRoster/) | 0.1.0 alpha | Raids, inscriptions et calendrier de guilde en cours de test |
+| Addon | Version et journal | Fonction | Dépendances |
+| --- | --- | --- | --- |
+| [SmartSort](docs/addons/SmartSort/README.md) · [code](addons/SmartSort/) | [1.2.0](docs/addons/SmartSort/CHANGELOG.md) | Tri, cadenas et vente au marchand | FlareUI (facultatif) |
+| [GearVault](docs/addons/GearVault/README.md) · [code](addons/GearVault/) | [1.1.4](docs/addons/GearVault/CHANGELOG.md) | Ensembles, comparaisons et cache de banque | SmartSort, FlareUI (facultatifs) |
+| [NetWorth](docs/addons/NetWorth/README.md) · [code](addons/NetWorth/) | [1.1.7](docs/addons/NetWorth/CHANGELOG.md) | Fortune et valeur des stocks | Auctionator (facultatif) |
+| [CleanTooltips](docs/addons/CleanTooltips/README.md) · [code](addons/CleanTooltips/) | [1.3.0](docs/addons/CleanTooltips/CHANGELOG.md) | Infobulles sans chargement du module HV | FlareUI (facultatif) |
+| [MiniChart](docs/addons/MiniChart/README.md) · [code](addons/MiniChart/) | [2.1.2](docs/addons/MiniChart/CHANGELOG.md) | Historique des prix à l’hôtel des ventes avec Auctionator | **Auctionator requis** |
+| [QuickTrack](docs/addons/QuickTrack/README.md) · [code](addons/QuickTrack/) | [1.3.2](docs/addons/QuickTrack/CHANGELOG.md) | Suivi des quêtes par zone, compatible avec Questie | Questie (facultatif) |
+| [CritShakeForever](docs/addons/CritShakeForever/README.md) · [code](addons/CritShakeForever/) | [1.0.1 Classic](docs/addons/CritShakeForever/CHANGELOG.md) | Effet de caméra sur les coups critiques | Aucune déclarée |
+| [RaidRoster](docs/addons/RaidRoster/README.md) · [code](addons/RaidRoster/) | [0.1.0 alpha](docs/addons/RaidRoster/CHANGELOG.md) | Raids, inscriptions et calendrier de guilde en cours de test | Aucune déclarée |
+
+MiniChart nécessite une installation séparée d’Auctionator. Les autres addons du tableau peuvent être chargés seuls. Pour utiliser les ensembles de GearVault avec le tri et la vente groupée, active aussi SmartSort.
 
 ## Installation manuelle
 
