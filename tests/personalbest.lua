@@ -1,0 +1,168 @@
+local P={}
+local function loadPB(file)
+    assert(loadfile("addons/PersonalBest/"..file..".lua"))("PersonalBest",P)
+end
+loadPB("Model")
+loadPB("Runs")
+loadPB("AllStars")
+assert(#P.boards==9)
+for _,data in ipairs(P.boards) do
+    local count,last=0,0
+    for _,r in ipairs(data) do
+        assert(P.specs[r[1]] and r[2]>last and r[3]>0)
+        last=r[2]
+        count=count+r[4]
+    end
+    assert(count==100)
+end
+assert(P.allowed("party",43,15) and P.allowed("party",43,24))
+for _,level in ipairs({14,25,60}) do assert(not P.allowed("party",43,level)) end
+assert(not P.allowed("party",9999,60))
+assert(not P.allowed("party",189,39,302))
+assert(P.allowed("raid",249,60) and not P.allowed("raid",249,59))
+assert(not P.allowed("pvp",43,20))
+P.db={rows={},bosses={},visits={}}
+local line="P;2026-03-01;ABC;1;Test;Spec;Zone;Boss;20;120;500;60;36;92;historique;PALADIN;60"
+local lot=assert(P.parse(line.."\n"..line))
+local n,d=P.add(lot,true)
+assert(n==1 and d==1 and #P.db.rows==0)
+assert(P.add(lot)==1 and P.add(lot)==0)
+local _,_,warn=P.add(P.parse((line:gsub("ABC","DEF"))),true)
+assert(warn==1)
+assert(not P.parse(line.."\ninvalid"))
+assert(not P.parse((line:gsub("03%-01","02-30"))))
+assert(not P.parse((line:gsub("Test","|Tfoo"))))
+local r=P.parse((line:gsub("03%-01","03-02")))[1]
+assert(P.compare(r)==500)
+local peer=assert(P.parse((line:gsub("^P;","G;"):gsub("Test","Peer"):gsub("500","490"))))
+P.add(peer)
+assert(P.compare(r,true)==490)
+assert(not P.compare(P.parse((line:gsub(";historique;PALADIN;60","")))[1]))
+for k,v in pairs({class="PRIEST",playerLevel=59,mode="10",scope="G",zone="Other",spec="Other",level=63,source="WoW",win=false}) do
+    local old=r[k]
+    r[k]=v
+    assert(P.compare(r)==nil)
+    r[k]=old
+end
+
+local event={}
+function event:RegisterEvent() end
+function event:UnregisterEvent() end
+function event:SetScript(_,fn) self.fire=fn end
+function CreateFrame() return event end
+local now=0
+function time() return now end
+GetTime=time
+function date() return "2026-03-02" end
+function UnitName() return "Test" end
+function UnitClass() return "Test","TEST" end
+local lvl=60
+function UnitLevel() return lvl end
+function GetInstanceInfo() return "Zone","party",1,nil,nil,nil,nil,43 end
+function GetAverageItemLevel() return 62,61 end
+function InCombatLockdown() return false end
+C_Timer={After=function(_,fn) fn() end}
+Enum={DamageMeterType={DamageDone=0}}
+local sessions={}
+local amount=30000
+function issecretvalue(v) return v=="secret" end
+C_DamageMeter={
+    GetAvailableCombatSessions=function() return sessions end,
+    GetCombatSessionFromID=function()
+        return {durationSeconds=60,combatSources={{isLocalPlayer=true,totalAmount=amount,specIconID=42}}}
+    end
+}
+loadPB("Capture")
+event:fire("ADDON_LOADED","PersonalBest")
+event:fire("PLAYER_ENTERING_WORLD")
+assert(#P.db.visits==0)
+event:fire("ENCOUNTER_START",1,"Boss",1,5)
+event:fire("ENCOUNTER_END",1,"Boss",1,5,1)
+assert(#P.db.bosses==0)
+lvl=20
+event:fire("PLAYER_ENTERING_WORLD")
+event:fire("PLAYER_LEAVING_WORLD")
+event:fire("PLAYER_ENTERING_WORLD",false,true)
+assert(#P.db.visits==1)
+local function run(id,name)
+    event:fire("PLAYER_REGEN_DISABLED")
+    event:fire("ENCOUNTER_START",1,"Boss",1,20)
+    now=now+60
+    sessions={{sessionID=id,name=name}}
+    event:fire("ENCOUNTER_END",1,"Boss",1,20,1)
+    event:fire("ENCOUNTER_END",1,"Boss",1,20,1)
+    event:fire("PLAYER_REGEN_ENABLED")
+    return P.unpackBoss(P.db.bosses[#P.db.bosses])
+end
+assert(run(1,"Boss").dps==500)
+assert(not run(1,"Boss").dps)
+assert(not run(2,"Other").dps)
+amount="secret"
+assert(not run(3,"Boss").dps)
+assert(#P.db.bosses==4 and #P.db.rows==0)
+assert(P.visitRow(1,P.db.visits[1]).dps==500)
+amount=33000
+local latest=run(4,"Boss")
+assert(P.compare(latest)==500)
+assert(P.visitRow(1,P.db.visits[1]).bossDps==525)
+assert(P.db.visits[1].global.partial)
+assert(P.db.visits[1].global.count==3)
+event:fire("PLAYER_LEAVING_WORLD")
+event:fire("PLAYER_ENTERING_WORLD",false,false)
+assert(#P.db.visits==2)
+local v=P.db.visits[2]
+assert(not P.visitRow(2,v).dps)
+-- Pre-entry session 4 is still there. A 15 s pack and a 60 s boss.
+local original=C_DamageMeter.GetCombatSessionFromID
+function C_DamageMeter.GetCombatSessionFromID(id)
+    if id==5 then
+        return {durationSeconds=15,combatSources={{totalAmount=90000},{isLocalPlayer=true,totalAmount=15000}}}
+    end
+    return original()
+end
+event:fire("PLAYER_REGEN_DISABLED")
+now=now+15
+sessions[2]={sessionID=5,name="Pack"}
+event:fire("PLAYER_REGEN_ENABLED")
+event:fire("PLAYER_REGEN_ENABLED")
+assert(v.global.count==1 and v.global.damage==15000)
+event:fire("PLAYER_LEAVING_WORLD")
+event:fire("PLAYER_ENTERING_WORLD",false,true)
+now=now+25
+amount=30000
+assert(run(6,"Boss").dps==500)
+local row=P.visitRow(2,v)
+assert(row.bossDps==500 and row.dps==600 and row.elapsedDps==450)
+assert(v.global.count==2 and not v.global.partial)
+-- Leaving during the timer must flush once and invalidate the callback.
+local callback
+C_Timer.After=function(_,fn) callback=fn end
+event:fire("PLAYER_REGEN_DISABLED")
+now=now+60
+sessions={{sessionID=7,name="Pack"}}
+event:fire("PLAYER_REGEN_ENABLED")
+event:fire("PLAYER_LEAVING_WORLD")
+assert(v.global.count==3 and v.global.damage==75000)
+event:fire("PLAYER_ENTERING_WORLD",false,false)
+callback()
+assert(P.db.visits[3].global.count==0 and v.global.count==3)
+local old={0,43,"WC",20,30,1,"TEST",120,1,0,6000,60,1}
+assert(P.visitRow(1,old).dps==100 and not old.global)
+local main=PersonalBestDB
+PersonalBestDB=nil
+event:fire("ADDON_LOADED","PersonalBest")
+assert(#P.db.visits==0 and #P.db.bosses==0 and #main.bosses==6)
+P.seed=line
+P.owner="test"
+UnitName=function() return "Other" end
+P.restore()
+assert(#P.db.rows==0)
+UnitFullName=function() return "Te-st" end
+P.restore()
+assert(#P.db.rows==1 and P.db.seeded)
+P.restore(true)
+assert(#P.db.rows==1)
+P.db.rows={}
+P.restore(true)
+assert(#P.db.rows==1)
+print("PersonalBest OK")

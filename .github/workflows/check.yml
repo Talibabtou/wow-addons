@@ -21,6 +21,7 @@ jobs:
       - run: lua5.4 addons/RaidRoster/Tests/test.lua addons/RaidRoster
       - run: lua5.4 tests/sales.lua
       - run: lua5.4 tests/sort.lua
+      - run: lua5.4 tests/personalbest.lua
   windows:
     runs-on: windows-2022
     timeout-minutes: 8

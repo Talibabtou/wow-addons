@@ -1,0 +1,93 @@
+local _, P = ...
+-- PB1: scope;date;report;fight;player;spec;zone;boss;mode;seconds;DPS;ilvl;parse;active
+local function number(s, max)
+    local n = tonumber(s)
+    if n and n >= 0 and n <= max then return n end
+end
+
+function P.parse(text)
+    if #text > 32000 then return nil, "Lot trop long (32 000 octets maximum)." end
+    local batch = {}
+    for line in text:gmatch("[^\r\n]+") do
+        local f = {}
+        for v in (line..";"):gmatch("(.-);") do f[#f+1] = v end
+        local err = "Ligne "..(#batch+1).." invalide. Format PB1 attendu."
+        if (#f ~= 14 and #f ~= 15 and #f ~= 17) or line:find("[%c|]") then return nil, err end
+        for i,v in ipairs(f) do
+            if #v > 100 or (i <= 11 and not v:match("%S")) then return nil,err end
+        end
+        local y,m,d = f[2]:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)$")
+        y,m,d = tonumber(y),tonumber(m),tonumber(d)
+        local days = {31,28,31,30,31,30,31,31,30,31,30,31}
+        if y and y%4==0 and (y%100~=0 or y%400==0) then days[2]=29 end
+        if not days[m] or d<1 or d>days[m] or not f[1]:match("^[PG]$")
+            or not f[3]:match("^%w+$") or not f[4]:match("^%d+$") then return nil,err end
+        if f[15] and f[15]~="rapport" and f[15]~="historique" then return nil,err end
+        if f[17] and (not f[16]:match("^[A-Z]+$") or not f[17]:match("^%d+$")
+            or not number(f[17],60) or tonumber(f[17])<1) then return nil,err end
+        local r = {class=f[16],playerLevel=tonumber(f[17]),metric=f[15] or "historique",scope=f[1],day=f[2],report=f[3],fight=f[4],player=f[5],spec=f[6],
+            zone=f[7],boss=f[8],mode=f[9],duration=number(f[10],86400),dps=number(f[11],1e9),
+            level=number(f[12],2000),parse=number(f[13],100),active=number(f[14],100),
+            source="WCL",win=true}
+        if not r.duration or r.duration<1 or not r.dps or (f[12]~="" and not r.level)
+            or (f[13]~="" and not r.parse) or (f[14]~="" and not r.active) then return nil,err end
+        r.key = table.concat({"WCL",r.report,r.fight,r.player},";")
+        batch[#batch+1] = r
+    end
+    if #batch==0 then return nil,"Colle d’abord un lot PB1." end
+    return batch
+end
+
+function P.add(rows, preview)
+    local seen,fresh,events = {},{},{}
+    local collisions=0
+    local function signature(r)
+        return table.concat({r.day,r.player,r.zone,r.boss,r.duration},";")
+    end
+    for _,r in ipairs(P.db.rows) do
+        seen[r.key]=true
+        if r.win then events[signature(r)]=r.report or "WoW" end
+    end
+    for _,r in ipairs(rows) do
+        if not seen[r.key] then
+            local id=signature(r)
+            if r.win and events[id] and events[id]~=r.report then collisions=collisions+1 end
+            if r.win then events[id]=r.report or "WoW" end
+            fresh[#fresh+1]=r
+            seen[r.key]=true
+        end
+    end
+    if not preview then
+        for _,r in ipairs(fresh) do P.db.rows[#P.db.rows+1]=r end
+    end
+    return #fresh, #rows-#fresh, collisions
+end
+
+function P.compare(r,peers)
+    if not r.win or not r.dps or not r.level or r.level<=0 or not r.playerLevel
+        or not r.class or r.class=="?" or r.spec=="?" or r.mode=="?" then return end
+    local samples = {}
+    local function consider(s)
+        local cohort=peers and s.scope=="G" and s.player~=r.player
+        local earlier=s.day<r.day or (s.day==r.day and s.stamp and r.stamp and s.stamp<r.stamp)
+        if (cohort or (not peers and s.scope==r.scope and s.player==r.player and earlier))
+            and s.win and s.dps and s.level and s.level>0 and s.source==r.source
+            and s.class==r.class and s.playerLevel==r.playerLevel and s.spec==r.spec
+            and s.mode==r.mode and s.map==r.map and s.id==r.id
+            and s.zone==r.zone and s.boss==r.boss and math.abs(s.level-r.level)<=1 then
+            samples[#samples+1]=s.dps
+        end
+    end
+    if r.source=="WoW" then
+        if peers then return end
+        for _,t in ipairs(P.db.bosses) do
+            if t[2]==r.id then consider(P.unpackBoss(t)) end
+        end
+    else
+        for _,s in ipairs(P.db.rows) do consider(s) end
+    end
+    table.sort(samples)
+    local n=#samples
+    if n>0 then return (samples[math.ceil(n/2)]+samples[math.floor(n/2)+1])/2,n end
+    return nil,0
+end
