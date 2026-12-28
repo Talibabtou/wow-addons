@@ -4,7 +4,7 @@ Ouvre `/pbest` ou `/personalbest`. La fenêtre autonome ne dépend ni de FlareUI
 
 ## Dégâts par sort
 
-Cliquer sur le nom du boss pour afficher ses sorts, ou sur la date pour le comparer. Donjons contient la visite et les boss. Le nom de la visite ouvre les packs hors rencontres signalées par le client. Les anciennes visites sans ventilation ne sont pas recalculées. Le compteur fournit les montants après combat quand ils sont accessibles. Les 300 derniers boss et 100 dernières visites conservent le détail par sort. Les totaux restent conservés. Une source absente ne vaut pas zéro.
+Sélectionner une ligne puis utiliser le bouton en bas à droite pour les sorts du boss ou des packs. La vue de comparaison ou de détail reste sélectionnée. Les barres sont relatives à la première source. Les sources absentes sont signalées. Le compteur est interrogé à nouveau si les détails tardent à arriver. Les anciens détails disponibles sont conservés sous forme compacte après 30 boss ou 10 visites. Le volume total augmente avec les combats. Les relevés déjà privés de détail ne sont pas reconstitués.
 
 Les profils ne contiennent pas le journal des records. La ventilation All Stars nécessite un relevé du combat correspondant. Les DPS arrondis donnent des montants approximatifs. Les infobulles comptent les pièces du profil quand les données sont en cache. Les effets sans seuil lisible restent neutres.
 

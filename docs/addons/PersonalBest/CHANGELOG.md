@@ -1,5 +1,11 @@
 # Versions de PersonalBest
 
+## 0.8.0-alpha
+
+- Sélection des combats séparée de l’ouverture des sorts, vue détaillée mémorisée et barres de dégâts.
+- Comparaison illustrée si ForeverDungeonJournal est installé, écarts colorés et équipement aux couleurs de qualité.
+- Relecture des sorts retardés et stockage compact des anciens combats.
+
 ## 0.7.0-alpha
 
 Onglets Raid et Donjons, dégâts par sort, grille d’équipement et enchantements, boutons atténués et parses orange dès 95.

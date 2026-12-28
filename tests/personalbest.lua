@@ -138,7 +138,17 @@ event:fire("PLAYER_LEAVING_WORLD")
 event:fire("PLAYER_ENTERING_WORLD",false,true)
 now=now+25
 amount=30000
+local originalSource=C_DamageMeter.GetCombatSessionSourceFromID
+local delayed=true
+C_DamageMeter.GetCombatSessionSourceFromID=function(id,...)
+    if id==6 and delayed then delayed=false return {combatSpells={}} end
+    return originalSource(id,...)
+end
 assert(run(6,"Boss").dps==500)
+assert(not delayed)
+C_DamageMeter.GetCombatSessionSourceFromID=originalSource
+local packed=P.packSpells({[0]=1,[12345]=70000.75})
+assert(type(packed)=="string" and P.unpackSpells(packed)[12345]==70000.75 and P.unpackSpells(packed)[0]==1)
 local row=P.visitRow(2,v)
 assert(v.trash.damage==15000 and v.trash.seconds==15 and v.trash.spells[1]==3000)
 assert(not v.trash.spells[2] and P.unpackBoss(P.db.bosses[#P.db.bosses]).spells[3]==27000)
