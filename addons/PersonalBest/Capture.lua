@@ -175,13 +175,26 @@ local function prepare()
     P.known=ok and seen or {}
     P.level=gear()
 end
-local function seed()
-    if not P.seed or P.db.seeded then return end
-    local name=plain(UnitName("player")) or ""
-    if name:lower():gsub("[%s%-]","")~=P.owner then return end
-    local rows=P.parse(P.seed)
-    if rows then P.add(rows) P.db.seeded=true end
+local function owner(name)
+    if type(name)~="string" then return false end
+    local function match(s)
+        return s:lower():gsub("[%s%-]","")==P.owner
+    end
+    if match(name) then return true end
+    local short,realm=name:match("^(.+)%-([^%-]+)$")
+    return short and realm==safe(GetNormalizedRealmName) and match(short)
 end
+function P.restore(manual)
+    if not P.seed or (P.db.seeded and not manual) then return end
+    if not manual and not (owner(safe(UnitName,"player")) or owner(safe(UnitFullName,"player"))
+        or owner(safe(GetUnitName,"player",false))) then return end
+    local rows,err=P.parse(P.seed)
+    if not rows then P.seedError=err return end
+    P.add(rows)
+    P.seedError=nil
+    P.db.seeded=true
+end
+local seed=P.restore
 local function visit(resume)
     local zone,kind,difficulty,_,_,_,_,map=GetInstanceInfo()
     local level=safe(UnitLevel,"player")

@@ -1,5 +1,9 @@
 # Versions de PersonalBest
 
+## 0.4.0-alpha
+
+Fenêtre Classic, parses en couleur, navigation à la molette et détail All Stars par spécialisation sur trois raids. Nouvelle tentative de chargement à l’ouverture et récupération manuelle du lot local.
+
 ## 0.3.0-alpha
 
 DPS de donjon sur les combats et sur la durée totale de visite. Les packs et les échecs sont inclus. Le détail des boss reste indépendant. Les anciennes sorties conservent leurs statistiques.

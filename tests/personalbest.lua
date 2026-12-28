@@ -152,4 +152,17 @@ local main=PersonalBestDB
 PersonalBestDB=nil
 event:fire("ADDON_LOADED","PersonalBest")
 assert(#P.db.visits==0 and #P.db.bosses==0 and #main.bosses==6)
+P.seed=line
+P.owner="test"
+UnitName=function() return "Other" end
+P.restore()
+assert(#P.db.rows==0)
+UnitFullName=function() return "Te-st" end
+P.restore()
+assert(#P.db.rows==1 and P.db.seeded)
+P.restore(true)
+assert(#P.db.rows==1)
+P.db.rows={}
+P.restore(true)
+assert(#P.db.rows==1)
 print("PersonalBest OK")

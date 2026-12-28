@@ -49,3 +49,9 @@ Le relevé du 28 décembre 2026 regroupe les cent premières places par rôle, t
 Pour actualiser AllStars.lua, relever ces neuf tableaux au même moment. Conserver pour chaque spécialisation le premier rang, son score et le nombre de lignes parmi les 100 premières. Actualiser la date du relevé et lancer les tests. Les noms et les liens des joueurs restent hors du dépôt.
 
 [Versions](CHANGELOG.md)
+
+## Navigation
+
+La molette change de page dans Personnel, Guilde, Sorties et All Stars. Un clic sur une spécialisation affiche son meilleur rang dans les trois raids pour le rôle choisi. Les points sont propres au raid. Le classement agrégé ne contient pas les profils individuels.
+
+Le lot local est réessayé à l’ouverture pour le personnage reconnu. Si Personnel est vide et qu’un lot est disponible, vérifier le nom affiché avant de cliquer sur « Charger mon historique privé ». Ce bouton importe sur le personnage connecté. Les combats déjà importés sont ignorés.
