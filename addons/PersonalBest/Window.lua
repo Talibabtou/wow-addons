@@ -185,7 +185,7 @@ local function build()
                 b.day:SetText(r.day:sub(9).."/"..r.day:sub(6,7))
                 b.title:SetText((r.win and "" or "Échec · ")..r.boss)
                 b.sub:SetText(r.run and ("Niv. "..r.playerLevel.."   ·   "..r.run[9].." victoires") or (r.zone.."   ·   "..r.player))
-                b.rate:SetText(fmt(r.dps))
+                b.rate:SetText(fmt(r.dps)..(r.run and r.run.global and r.run.global.partial and "*" or ""))
                 b.level:SetText(r.level or "—")
             end
         end
@@ -205,6 +205,19 @@ local function build()
                 v[13].." victoires mesurées","iLvl initial   "..(r.level or "—"),"Méthode",
                 "Dégâts cumulés sur les victoires","divisés par leur durée cumulée.",
                 "Hors packs et temps de trajet.", "Carte "..v[2].."   ·   Mode "..v[6]}
+            local g=v.global
+            if g then
+                info[4]=fmt(r.dps).." DPS en combat"
+                info[5]=fmt(r.elapsedDps).." DPS sur toute la visite"
+                info[6]=g.count.." segments   ·   "..math.floor(g.seconds+.5).." s de combat"
+                info[7]=("%.0f dégâts   ·   iLvl %s"):format(g.damage,r.level or "—")
+                if g.count==0 then info[7]="Dégâts indisponibles" end
+                info[8]="Boss vaincus   ·   "..fmt(r.bossDps).." DPS"
+                info[9]=v[13].."/"..v[9].." mesurés   ·   "..v[10].." échecs"
+                info[10]=g.partial and "* Relevé partiel" or "Packs et boss inclus"
+                info[11]="Visite = pauses et trajets inclus"
+                info[12]="Détail des boss dans Personnel"
+            end
             for i,t in ipairs(detail) do t:SetText(info[i]) end
             return
         end

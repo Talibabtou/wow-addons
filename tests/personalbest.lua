@@ -85,6 +85,7 @@ event:fire("PLAYER_LEAVING_WORLD")
 event:fire("PLAYER_ENTERING_WORLD",false,true)
 assert(#P.db.visits==1)
 local function run(id,name)
+    event:fire("PLAYER_REGEN_DISABLED")
     event:fire("ENCOUNTER_START",1,"Boss",1,20)
     now=now+60
     sessions={{sessionID=id,name=name}}
@@ -103,12 +104,52 @@ assert(P.visitRow(1,P.db.visits[1]).dps==500)
 amount=33000
 local latest=run(4,"Boss")
 assert(P.compare(latest)==500)
-assert(P.visitRow(1,P.db.visits[1]).dps==525)
+assert(P.visitRow(1,P.db.visits[1]).bossDps==525)
+assert(P.db.visits[1].global.partial)
+assert(P.db.visits[1].global.count==3)
 event:fire("PLAYER_LEAVING_WORLD")
 event:fire("PLAYER_ENTERING_WORLD",false,false)
 assert(#P.db.visits==2)
+local v=P.db.visits[2]
+assert(not P.visitRow(2,v).dps)
+-- Pre-entry session 4 is still there. A 15 s pack and a 60 s boss.
+local original=C_DamageMeter.GetCombatSessionFromID
+function C_DamageMeter.GetCombatSessionFromID(id)
+    if id==5 then
+        return {durationSeconds=15,combatSources={{totalAmount=90000},{isLocalPlayer=true,totalAmount=15000}}}
+    end
+    return original()
+end
+event:fire("PLAYER_REGEN_DISABLED")
+now=now+15
+sessions[2]={sessionID=5,name="Pack"}
+event:fire("PLAYER_REGEN_ENABLED")
+event:fire("PLAYER_REGEN_ENABLED")
+assert(v.global.count==1 and v.global.damage==15000)
+event:fire("PLAYER_LEAVING_WORLD")
+event:fire("PLAYER_ENTERING_WORLD",false,true)
+now=now+25
+amount=30000
+assert(run(6,"Boss").dps==500)
+local row=P.visitRow(2,v)
+assert(row.bossDps==500 and row.dps==600 and row.elapsedDps==450)
+assert(v.global.count==2 and not v.global.partial)
+-- Leaving during the timer must flush once and invalidate the callback.
+local callback
+C_Timer.After=function(_,fn) callback=fn end
+event:fire("PLAYER_REGEN_DISABLED")
+now=now+60
+sessions={{sessionID=7,name="Pack"}}
+event:fire("PLAYER_REGEN_ENABLED")
+event:fire("PLAYER_LEAVING_WORLD")
+assert(v.global.count==3 and v.global.damage==75000)
+event:fire("PLAYER_ENTERING_WORLD",false,false)
+callback()
+assert(P.db.visits[3].global.count==0 and v.global.count==3)
+local old={0,43,"WC",20,30,1,"TEST",120,1,0,6000,60,1}
+assert(P.visitRow(1,old).dps==100 and not old.global)
 local main=PersonalBestDB
 PersonalBestDB=nil
 event:fire("ADDON_LOADED","PersonalBest")
-assert(#P.db.visits==0 and #P.db.bosses==0 and #main.bosses==5)
+assert(#P.db.visits==0 and #P.db.bosses==0 and #main.bosses==6)
 print("PersonalBest OK")

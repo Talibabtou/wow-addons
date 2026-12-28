@@ -91,6 +91,84 @@ local function baseline()
     end
     return seen
 end
+-- The dungeon total comes exclusively from individual meter sessions.
+-- Boss tuples remain independent: a boss session is never summed twice.
+local watch
+local function startWatch(index,kind)
+    watch=nil
+    if not index or kind~="party" then return end
+    local v=P.db.visits[index]
+    v.global=v.global or {damage=0,seconds=0,count=0,partial=v[8]>0 or v[9]+v[10]>0}
+    local ok,ids=pcall(baseline)
+    watch={index=index,total=v.global,seen=ok and ids or nil,revision=0}
+    if not ok or InCombatLockdown() then v.global.partial=true end
+end
+
+local function collect(w)
+    if InCombatLockdown() then return false end
+    if not w.seen then
+        w.seen=baseline()
+        w.total.partial=true
+        return false
+    end
+    local meter=C_DamageMeter
+    local list=plain(meter.GetAvailableCombatSessions())
+    if not list then return false end
+    local incomplete=false
+    local sum=w.total
+    for _,s in ipairs(list) do
+        local id=plain(s.sessionID)
+        if not id then
+            incomplete=true
+        elseif not w.seen[id] then
+            local data=plain(meter.GetCombatSessionFromID(id,Enum.DamageMeterType.DamageDone))
+            local seconds=data and (plain(data.durationSeconds) or plain(s.durationSeconds))
+            local amount
+            if type(seconds)=="number" and seconds>0 then
+                for _,source in ipairs(plain(data.combatSources) or {}) do
+                    if plain(source.isLocalPlayer) then
+                        amount=plain(source.totalAmount)
+                        break
+                    end
+                end
+            end
+            if type(amount)=="number" and amount>=0 then
+                w.seen[id]=true
+                sum.damage=sum.damage+amount
+                sum.seconds=sum.seconds+seconds
+                sum.count=sum.count+1
+                w.found=true
+            else
+                incomplete=true
+            end
+        end
+    end
+    return w.found and not incomplete
+end
+
+local function flush(w,revision,attempt)
+    if w~=watch or w.revision~=revision or w.index~=P.db.current then return end
+    local ok,complete=pcall(collect,w)
+    if ok and complete then
+        w.waiting=false
+    elseif attempt<3 then
+        C_Timer.After(1,function() flush(w,revision,attempt+1) end)
+        return
+    else
+        w.waiting=false
+        w.total.partial=true
+    end
+    update()
+end
+local function finishWatch()
+    if not watch then return end
+    if watch.waiting or watch.fighting then
+        local ok,complete=pcall(collect,watch)
+        if not ok or not complete or watch.fighting then watch.total.partial=true end
+    end
+    watch=nil
+end
+
 local function prepare()
     if InCombatLockdown() or pull or pending then return end
     local ok,seen=pcall(baseline)
@@ -111,6 +189,7 @@ local function visit(resume)
     local _,class=UnitClass("player")
     local idx=P.visit(plain(zone) or "?",plain(kind),plain(map),level,wing,
         plain(difficulty) or 0,plain(class) or "?",time(),resume)
+    if not watch or watch.index~=idx then startWatch(idx,plain(kind)) end
     return idx,level
 end
 events:RegisterEvent("ADDON_LOADED")
@@ -124,7 +203,8 @@ events:SetScript("OnEvent",function(self,event,...)
         P.db.bosses=P.db.bosses or {}
         seed()
         P.known={}
-        for _,e in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_EQUIPMENT_CHANGED","ENCOUNTER_START","ENCOUNTER_END","PLAYER_REGEN_ENABLED"}) do
+        for _,e in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_EQUIPMENT_CHANGED","ENCOUNTER_START","ENCOUNTER_END","PLAYER_REGEN_ENABLED",
+            "PLAYER_REGEN_DISABLED","DAMAGE_METER_RESET"}) do
             pcall(self.RegisterEvent,self,e)
         end
     elseif event=="ENCOUNTER_START" then
@@ -158,9 +238,30 @@ events:SetScript("OnEvent",function(self,event,...)
         P.db.status="Lecture du compteur en attente…"
         C_Timer.After(1,function() read(r,1) end)
         update()
+    elseif event=="DAMAGE_METER_RESET" then
+        if watch then
+            watch.total.partial=true
+            watch.seen={}
+        end
+    elseif event=="PLAYER_REGEN_DISABLED" then
+        if not watch then return end
+        if not visit(true) then return end
+        if watch.waiting then watch.total.partial=true end
+        watch.revision=watch.revision+1
+        watch.fighting=true
+        watch.found=false
+        watch.waiting=false
     elseif event=="PLAYER_REGEN_ENABLED" then
+        if watch and (watch.fighting or pending) then
+            local w=watch
+            w.fighting=false
+            w.waiting=true
+            local revision=w.revision
+            C_Timer.After(.35,function() flush(w,revision,1) end)
+        end
         if not pull and pending then C_Timer.After(11,prepare) end
     elseif event=="PLAYER_LEAVING_WORLD" then
+        finishWatch()
         local v=P.db.visits[P.db.current]
         if v then
             v[8]=math.max(0,time()-v[1])
@@ -168,6 +269,7 @@ events:SetScript("OnEvent",function(self,event,...)
         end
     elseif event=="PLAYER_ENTERING_WORLD" then
         local _,reload=...
+        finishWatch()
         pull=nil
         seed()
         prepare()

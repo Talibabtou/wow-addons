@@ -74,8 +74,13 @@ function P.unpackBoss(t)
         zone=v[3],class=v[7],map=v[2]}
 end
 function P.visitRow(i,v)
+    local duration=P.db.current==i and math.max(0,time()-v[1]) or v[8]
+    local bossDps=v[12]>0 and v[11]/v[12] or nil
+    local g=v.global
+    local dps=bossDps
+    if g then dps=g.seconds>0 and g.damage/g.seconds or nil end
     return {day=date("%Y-%m-%d",v[1]),stamp=v[1],zone=v[3],boss=v[3],player=v[7],
         level=v[5]>0 and v[5] or nil,playerLevel=v[4],run=v,scope="V",
-        duration=P.db.current==i and math.max(0,time()-v[1]) or v[8],
-        dps=v[12]>0 and v[11]/v[12] or nil,win=true}
+        duration=duration,dps=dps,bossDps=bossDps,win=true,
+        elapsedDps=g and g.count>0 and duration>0 and g.damage/duration or nil}
 end
