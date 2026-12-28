@@ -5,6 +5,34 @@ local function number(s, max)
     if n and n >= 0 and n <= max then return n end
 end
 
+local raids={hyjal=true,["hyjal summit"]=true,["sommet d'hyjal"]=true,["sommet d’hyjal"]=true,
+    onyxia=true,["onyxia's lair"]=true,["repaire d'onyxia"]=true,["repaire d’onyxia"]=true,["barrow deeps"]=true}
+function P.complete(r)
+    if r.source=="WCL" and not r.playerLevel and raids[r.zone:lower()] then
+        r.playerLevel=60
+        r.inferredLevel=true
+    end
+end
+
+function P.sortRows(list,key,ascending)
+    table.sort(list,function(a,b)
+        local x,y=a.r[key],b.r[key]
+        if x~=y then
+            if x==nil then return false end
+            if y==nil then return true end
+            if ascending then return x<y end
+            return x>y
+        end
+        if a.r.day~=b.r.day then return a.r.day>b.r.day end
+        local ta,tb=a.r.stamp or 0,b.r.stamp or 0
+        if ta~=tb then
+            if key=="day" and ascending then return ta<tb end
+            return ta>tb
+        end
+        return a.n<b.n
+    end)
+end
+
 function P.parse(text)
     if #text > 32000 then return nil, "Lot trop long (32 000 octets maximum)." end
     local batch = {}
@@ -31,6 +59,7 @@ function P.parse(text)
             source="WCL",win=true}
         if not r.duration or r.duration<1 or not r.dps or (f[12]~="" and not r.level)
             or (f[13]~="" and not r.parse) or (f[14]~="" and not r.active) then return nil,err end
+        P.complete(r)
         r.key = table.concat({"WCL",r.report,r.fight,r.player},";")
         batch[#batch+1] = r
     end

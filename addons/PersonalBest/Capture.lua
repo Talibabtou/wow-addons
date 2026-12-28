@@ -212,6 +212,7 @@ events:SetScript("OnEvent",function(self,event,...)
         self:UnregisterEvent(event)
         PersonalBestDB=PersonalBestDB or {version=1,rows={}}
         P.db=PersonalBestDB
+        for _,r in ipairs(P.db.rows) do P.complete(r) end
         P.db.visits=P.db.visits or {}
         P.db.bosses=P.db.bosses or {}
         seed()

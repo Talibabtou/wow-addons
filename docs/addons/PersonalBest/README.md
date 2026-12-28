@@ -4,6 +4,8 @@ Ouvre `/pbest` ou `/personalbest`. La fenêtre autonome ne dépend ni de FlareUI
 
 ## Lecture
 
+Clique sur Date, Parse, Rencontre, DPS ou iLvl pour trier, puis clique à nouveau pour inverser. Les valeurs absentes restent à la fin. Les imports sans niveau de Hyjal, Onyxia et Barrow Deeps reçoivent le niveau 60 avec une mention de sa provenance. Les niveaux explicites et les donjons sont préservés.
+
 Sélectionne un combat. La comparaison utilise les victoires antérieures du même joueur sur le même boss, dans la même instance, le même mode, la même classe, le même niveau de personnage, la même spécialisation et la même source, à un niveau d’objet près. Elle affiche l’écart de DPS à leur médiane. Le compteur et les imports restent séparés. Les imports datés du même jour sont exclus du calcul entre eux. La durée, les buffs et les affectations peuvent expliquer l’écart.
 
 ## Importer
@@ -46,12 +48,12 @@ Le relevé du 28 décembre 2026 regroupe les cent premières places par rôle, t
 | Hyjal Summit | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3002?class=DPS&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3002?class=Tanks&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3002?class=Healers&boss=-1) |
 | Onyxia | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3001?class=DPS&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3001?class=Tanks&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3001?class=Healers&boss=-1) |
 
-Pour actualiser AllStars.lua, relever ces neuf tableaux au même moment. Conserver pour chaque spécialisation le premier rang, son score et le nombre de lignes parmi les 100 premières. Actualiser la date du relevé et lancer les tests. Les noms et les liens des joueurs restent hors du dépôt.
+Pour actualiser AllStars.lua, relever ces neuf tableaux au même moment. Conserver pour chaque spécialisation le premier rang, son score et le nombre de lignes parmi les 100 premières. Relever aussi les objets du profil et les meilleurs DPS de la seule spécialisation classée pour chaque boss. Conserver la liste complète des boss sur la première ligne de chaque tableau. Actualiser la date du relevé et lancer les tests. Les noms et les liens des joueurs restent hors du dépôt.
 
 [Versions](CHANGELOG.md)
 
 ## Navigation
 
-La molette change de page dans Personnel, Guilde, Sorties et All Stars. Un clic sur une spécialisation affiche son meilleur rang dans les trois raids pour le rôle choisi. Les points sont propres au raid. Le classement agrégé ne contient pas les profils individuels.
+La molette change de page dans Personnel, Guilde, Sorties et All Stars. Un clic sur une spécialisation affiche son meilleur rang dans les trois raids pour le rôle choisi. Les points sont propres au raid. La fiche affiche le premier de la spé présent dans le top 100, ses meilleurs DPS par boss et les objets visibles sur son profil. Les objets peuvent différer de ceux portés lors des records. Un tiret indique un record absent. Les égalités suivent l’ordre du site. Les noms sont locaux dans Leaders.lua et les fiches publiques restent anonymes.
 
 Le lot local est réessayé à l’ouverture pour le personnage reconnu. Si Personnel est vide et qu’un lot est disponible, vérifier le nom affiché avant de cliquer sur « Charger mon historique privé ». Ce bouton importe sur le personnage connecté. Les combats déjà importés sont ignorés.

@@ -1,5 +1,9 @@
 # Versions de PersonalBest
 
+## 0.5.0-alpha
+
+Fiche du premier par spécialisation, équipement et meilleurs DPS par boss. Fenêtre élargie, tri par colonne et niveau complété pour les trois raids connus.
+
 ## 0.4.0-alpha
 
 Fenêtre Classic, parses en couleur, navigation à la molette et détail All Stars par spécialisation sur trois raids. Nouvelle tentative de chargement à l’ouverture et récupération manuelle du lot local.
