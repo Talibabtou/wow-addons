@@ -61,6 +61,7 @@ local function read(r,attempt)
         if ok and amount then
             r.amount,r.dps=amount,amount/r.duration
             if icon and icon>0 then r.spec=r.class.." #"..icon end
+            P.measured(r)
             pending=nil
             local success,list=pcall(C_DamageMeter.GetAvailableCombatSessions)
             if success and plain(list) then
@@ -103,6 +104,15 @@ local function seed()
     local rows=P.parse(P.seed)
     if rows then P.add(rows) P.db.seeded=true end
 end
+local function visit(resume)
+    local zone,kind,difficulty,_,_,_,_,map=GetInstanceInfo()
+    local level=safe(UnitLevel,"player")
+    local wing=plain(map)==189 and safe(C_Map and C_Map.GetBestMapForUnit,"player")
+    local _,class=UnitClass("player")
+    local idx=P.visit(plain(zone) or "?",plain(kind),plain(map),level,wing,
+        plain(difficulty) or 0,plain(class) or "?",time(),resume)
+    return idx,level
+end
 events:RegisterEvent("ADDON_LOADED")
 events:SetScript("OnEvent",function(self,event,...)
     if event=="ADDON_LOADED" then
@@ -110,18 +120,23 @@ events:SetScript("OnEvent",function(self,event,...)
         self:UnregisterEvent(event)
         PersonalBestDB=PersonalBestDB or {version=1,rows={}}
         P.db=PersonalBestDB
+        P.db.visits=P.db.visits or {}
+        P.db.bosses=P.db.bosses or {}
         seed()
         P.known={}
-        for _,e in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_EQUIPMENT_CHANGED","ENCOUNTER_START","ENCOUNTER_END","PLAYER_REGEN_ENABLED"}) do
+        for _,e in ipairs({"PLAYER_ENTERING_WORLD","PLAYER_LEAVING_WORLD","PLAYER_EQUIPMENT_CHANGED","ENCOUNTER_START","ENCOUNTER_END","PLAYER_REGEN_ENABLED"}) do
             pcall(self.RegisterEvent,self,e)
         end
     elseif event=="ENCOUNTER_START" then
         local id,name,diff,size=...
+        pull=nil
+        local idx,lvl=visit(true)
+        if not idx then return end
         if pending then P.db.status="Combat suivant commencé avant la lecture." pending=nil end
         local _,class=UnitClass("player")
         local spec=safe(GetSpecialization)
         local _,label=safe(GetSpecializationInfo,spec)
-        pull={id=plain(id),boss=plain(name),mode=plain(diff) and plain(size) and (diff.." / "..size) or "?",
+        pull={visit=idx,playerLevel=lvl,id=plain(id),boss=plain(name),mode=plain(diff) and plain(size) and (diff.." / "..size) or "?",
             day=date("%Y-%m-%d"),stamp=time(),source="WoW",scope="P",class=class or "?",
             player=plain(UnitName("player")) or "?",spec=label or "?",level=P.level,
             zone=plain(GetInstanceInfo()) or "?",start=GetTime()}
@@ -138,18 +153,26 @@ events:SetScript("OnEvent",function(self,event,...)
         r.duration=math.max(1,math.floor(GetTime()-r.start+.5))
         r.start=nil
         r.win=win==1
-        r.key="WoW;"..r.stamp..";"..id
-        if P.add({r})==0 then return end
+        P.record(r)
         pending=r
         P.db.status="Lecture du compteur en attente…"
         C_Timer.After(1,function() read(r,1) end)
         update()
     elseif event=="PLAYER_REGEN_ENABLED" then
         if not pull and pending then C_Timer.After(11,prepare) end
+    elseif event=="PLAYER_LEAVING_WORLD" then
+        local v=P.db.visits[P.db.current]
+        if v then
+            v[8]=math.max(0,time()-v[1])
+            P.db.paused=true
+        end
     elseif event=="PLAYER_ENTERING_WORLD" then
+        local _,reload=...
         pull=nil
         seed()
         prepare()
+        visit(reload or not P.db.paused)
+        update()
     else
         if not InCombatLockdown() then P.level=gear() end
     end

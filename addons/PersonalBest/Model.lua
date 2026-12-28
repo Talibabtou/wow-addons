@@ -12,7 +12,7 @@ function P.parse(text)
         local f = {}
         for v in (line..";"):gmatch("(.-);") do f[#f+1] = v end
         local err = "Ligne "..(#batch+1).." invalide. Format PB1 attendu."
-        if (#f ~= 14 and #f ~= 15) or line:find("[%c|]") then return nil, err end
+        if (#f ~= 14 and #f ~= 15 and #f ~= 17) or line:find("[%c|]") then return nil, err end
         for i,v in ipairs(f) do
             if #v > 100 or (i <= 11 and not v:match("%S")) then return nil,err end
         end
@@ -22,8 +22,10 @@ function P.parse(text)
         if y and y%4==0 and (y%100~=0 or y%400==0) then days[2]=29 end
         if not days[m] or d<1 or d>days[m] or not f[1]:match("^[PG]$")
             or not f[3]:match("^%w+$") or not f[4]:match("^%d+$") then return nil,err end
-        if f[15] and f[15]~="rapport" then return nil,err end
-        local r = {metric=f[15] or "historique",scope=f[1],day=f[2],report=f[3],fight=f[4],player=f[5],spec=f[6],
+        if f[15] and f[15]~="rapport" and f[15]~="historique" then return nil,err end
+        if f[17] and (not f[16]:match("^[A-Z]+$") or not f[17]:match("^%d+$")
+            or not number(f[17],60) or tonumber(f[17])<1) then return nil,err end
+        local r = {class=f[16],playerLevel=tonumber(f[17]),metric=f[15] or "historique",scope=f[1],day=f[2],report=f[3],fight=f[4],player=f[5],spec=f[6],
             zone=f[7],boss=f[8],mode=f[9],duration=number(f[10],86400),dps=number(f[11],1e9),
             level=number(f[12],2000),parse=number(f[13],100),active=number(f[14],100),
             source="WCL",win=true}
@@ -61,16 +63,28 @@ function P.add(rows, preview)
     return #fresh, #rows-#fresh, collisions
 end
 
-function P.compare(r)
-    if not r.win or not r.dps or not r.level or r.spec=="?" or r.mode=="?" then return end
+function P.compare(r,peers)
+    if not r.win or not r.dps or not r.level or r.level<=0 or not r.playerLevel
+        or not r.class or r.class=="?" or r.spec=="?" or r.mode=="?" then return end
     local samples = {}
-    for _,s in ipairs(P.db.rows) do
-        if s.win and s.dps and s.level and s.source==r.source and s.scope==r.scope
-            and s.player==r.player and s.spec==r.spec and s.mode==r.mode
-            and s.zone==r.zone and s.boss==r.boss and math.abs(s.level-r.level)<=1
-            and (s.day<r.day or (s.day==r.day and s.stamp and r.stamp and s.stamp<r.stamp)) then
+    local function consider(s)
+        local cohort=peers and s.scope=="G" and s.player~=r.player
+        local earlier=s.day<r.day or (s.day==r.day and s.stamp and r.stamp and s.stamp<r.stamp)
+        if (cohort or (not peers and s.scope==r.scope and s.player==r.player and earlier))
+            and s.win and s.dps and s.level and s.level>0 and s.source==r.source
+            and s.class==r.class and s.playerLevel==r.playerLevel and s.spec==r.spec
+            and s.mode==r.mode and s.map==r.map and s.id==r.id
+            and s.zone==r.zone and s.boss==r.boss and math.abs(s.level-r.level)<=1 then
             samples[#samples+1]=s.dps
         end
+    end
+    if r.source=="WoW" then
+        if peers then return end
+        for _,t in ipairs(P.db.bosses) do
+            if t[2]==r.id then consider(P.unpackBoss(t)) end
+        end
+    else
+        for _,s in ipairs(P.db.rows) do consider(s) end
     end
     table.sort(samples)
     local n=#samples

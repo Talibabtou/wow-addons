@@ -10,7 +10,7 @@ Extensions pour **WoW Forever**, client français. Chaque dossier sous [addons](
 
 | Addon | Version et journal | Fonction | Dépendances |
 | --- | --- | --- | --- |
-| [PersonalBest](docs/addons/PersonalBest/README.md) · [code](addons/PersonalBest/) | [0.1.0-alpha](docs/addons/PersonalBest/CHANGELOG.md) | Historique des boss, comparaison et import de guilde | Aucune déclarée |
+| [PersonalBest](docs/addons/PersonalBest/README.md) · [code](addons/PersonalBest/) | [0.2.0-alpha](docs/addons/PersonalBest/CHANGELOG.md) | Sorties par niveau, historique des boss et All Stars | Aucune déclarée |
 | [SmartSort](docs/addons/SmartSort/README.md) · [code](addons/SmartSort/) | [1.2.0](docs/addons/SmartSort/CHANGELOG.md) | Tri, cadenas et vente au marchand | FlareUI (facultatif) |
 | [GearVault](docs/addons/GearVault/README.md) · [code](addons/GearVault/) | [1.1.4](docs/addons/GearVault/CHANGELOG.md) | Ensembles, comparaisons et cache de banque | SmartSort, FlareUI (facultatifs) |
 | [NetWorth](docs/addons/NetWorth/README.md) · [code](addons/NetWorth/) | [1.1.7](docs/addons/NetWorth/CHANGELOG.md) | Fortune et valeur des stocks | Auctionator (facultatif) |

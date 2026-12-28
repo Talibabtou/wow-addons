@@ -4,24 +4,44 @@ Ouvre `/pbest` ou `/personalbest`. La fenêtre autonome ne dépend ni de FlareUI
 
 ## Lecture
 
-Sélectionne un combat. La comparaison utilise les victoires antérieures du même joueur sur le même boss, dans la même instance, le même mode, la même spécialisation et la même source, à un niveau d’objet près. Elle affiche l’écart de DPS à leur médiane. Le compteur et les imports restent séparés. Les imports datés du même jour sont exclus du calcul entre eux. La durée, les buffs et les affectations peuvent expliquer l’écart.
+Sélectionne un combat. La comparaison utilise les victoires antérieures du même joueur sur le même boss, dans la même instance, le même mode, la même classe, le même niveau de personnage, la même spécialisation et la même source, à un niveau d’objet près. Elle affiche l’écart de DPS à leur médiane. Le compteur et les imports restent séparés. Les imports datés du même jour sont exclus du calcul entre eux. La durée, les buffs et les affectations peuvent expliquer l’écart.
 
 ## Importer
 
 Colle un lot PB1 dans **Importer**, clique sur **Vérifier**, puis **Enregistrer**. Exemple fictif pour un membre de guilde.
 
 ```text
-G;2026-03-01;Exemple123;4;Joueur;Vindicte;Instance;Gardien;20;180;450.1;62;35;92.4
+G;2026-03-01;Exemple123;4;Joueur;Vindicte;Instance;Gardien;20;180;450.1;62;35;92.4;historique;PALADIN;60
 ```
 
-Dans l’ordre, indique P (personnel) ou G (guilde), date, identifiant du rapport, numéro de combat, joueur, spécialisation, instance, boss, mode, durée en secondes, DPS, niveau d’objet, parse historique et activité en pourcentage. Utilise un point décimal. Les trois derniers champs peuvent rester vides en conservant les séparateurs. Utilise ? pour un mode inconnu. Garde des libellés identiques entre rapports. Indique le royaume dans le nom des homonymes.
+Pour les quatorze premiers champs, indique P (personnel) ou G (guilde), date, identifiant du rapport, numéro de combat, joueur, spécialisation, instance, boss, mode, durée en secondes, DPS, niveau d’objet, parse historique et activité en pourcentage. Utilise un point décimal. Les champs 12 à 14 peuvent rester vides en conservant les séparateurs. Utilise ? pour un mode inconnu. Garde des libellés identiques entre rapports. Indique le royaume dans le nom des homonymes.
 
-Un lot contient uniquement des victoires et au maximum 32 000 octets. Un doublon de rapport, combat et joueur est ignoré. Deux rapports distincts pour le même jour, joueur, boss, instance et durée déclenchent un avertissement. Garde une seule source pour un même combat. Si le percentile provient de la vue Parses du rapport au lieu de la fiche historique, ajoute le champ final `;rapport`. Un lien, un CSV brut ou un journal de combat doivent être convertis au préalable. Aucun téléchargement, partage ou envoi automatique.
+Un lot contient uniquement des victoires et au maximum 32 000 octets. Un doublon de rapport, combat et joueur est ignoré. Deux rapports distincts pour le même jour, joueur, boss, instance et durée déclenchent un avertissement. Garde une seule source pour un même combat. Si le percentile provient de la vue Parses du rapport au lieu de la fiche historique, ajoute le champ final `;rapport`. Un lien, un CSV brut ou un journal de combat doivent être convertis au préalable. Pour comparer, renseigne les trois derniers champs de l’exemple avec le type de percentile (historique ou rapport), la classe en anglais et en majuscules et le niveau du personnage. Les anciens lots restent lisibles. Une métadonnée manquante exclut la comparaison. La médiane de guilde utilise les autres joueurs importés compatibles, par combat, sans mélanger le compteur local et les rapports. Aucun téléchargement, partage ou envoi automatique.
 
 ## Test sur Forever
 
 Active le compteur natif. Après un boss, attends dix secondes hors combat puis vérifie la date, le résultat, la durée et les dégâts par seconde. Vérifie la persistance après `/reload`. Un échec est conservé sans participer à la médiane.
 
-La capture expérimentale dépend des événements de rencontre et des sessions lisibles du compteur. Un seul segment récent de même nom et de durée voisine est accepté. Le DPS local utilise les dégâts du joueur divisés par la durée de rencontre. Un segment ambigu ou protégé laisse le DPS vide. Le niveau d’objet provient du client ou d’une moyenne approximative des pièces accessibles. La spécialisation locale peut être représentée par son icône. Les groupes de monstres ordinaires et les donjons complets ne sont pas agrégés.
+La capture expérimentale dépend des événements de rencontre et des sessions lisibles du compteur. Un seul segment récent de même nom et de durée voisine est accepté. Le DPS local utilise les dégâts du joueur divisés par la durée de rencontre. Un segment ambigu ou protégé laisse le DPS vide. Le niveau d’objet provient du client ou d’une moyenne approximative des pièces accessibles. La spécialisation locale peut être représentée par son icône. Les groupes ordinaires ne contribuent pas au DPS.
+
+## Sorties
+
+Chaque entrée éligible crée une visite. Un rechargement sur place la conserve. Une sortie suivie d’une nouvelle entrée ouvre une autre visite, même s’il s’agit du même verrouillage. Le temps inclut les trajets. Le DPS de sortie divise les dégâts des victoires mesurées par leur durée cumulée. Le nombre de victoires mesurées distingue une couverture partielle d’un vrai zéro.
+
+Le filtre local utilise les identifiants de carte du client et les plages inclusives de Runs.lua. Les plages proviennent des données de donjons Forever disponibles localement. Les complexes à plusieurs ailes utilisent leur enveloppe commune sauf quand une aile du Monastère écarlate est identifiée. Les raids sont ouverts à la collecte au niveau 60. Un donjon inconnu est ignoré et son identifiant apparaît dans l’état. Le filtre ne modifie pas les archives déjà enregistrées.
+
+Les tableaux numériques visits et bosses ne conservent ni événements individuels ni listes de joueurs. Les ajouts ne parcourent pas l’historique. La fenêtre trie à l’ouverture ou au changement de filtre et libère la liste de travail à la fermeture. Pas de purge automatique.
+
+## All Stars
+
+Le relevé du 28 décembre 2026 regroupe les cent premières places par rôle, toutes régions. Chaque spécialisation affiche son meilleur rang observé, les points associés et son nombre de places. Les ex æquo suivent l’ordre publié. Une spécialisation absente du tableau peut exister hors du top 100. Les points agrégés d’un raid ne sont pas des DPS, des HPS ni des percentiles par boss.
+
+| Raid | DPS | Tanks | Soigneurs |
+| --- | --- | --- | --- |
+| Barrow Deeps | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3003?class=DPS&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3003?class=Tanks&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3003?class=Healers&boss=-1) |
+| Hyjal Summit | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3002?class=DPS&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3002?class=Tanks&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3002?class=Healers&boss=-1) |
+| Onyxia | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3001?class=DPS&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3001?class=Tanks&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3001?class=Healers&boss=-1) |
+
+Pour actualiser AllStars.lua, relever ces neuf tableaux au même moment. Conserver pour chaque spécialisation le premier rang, son score et le nombre de lignes parmi les 100 premières. Actualiser la date du relevé et lancer les tests. Les noms et les liens des joueurs restent hors du dépôt.
 
 [Versions](CHANGELOG.md)
