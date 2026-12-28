@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: PersonalBest
+## Notes: Historique personnel des combats et import de relevés.
+## Version: 0.1.0-alpha
+## SavedVariablesPerCharacter: PersonalBestDB
+Model.lua
+Seed.lua
+Capture.lua
+Window.lua

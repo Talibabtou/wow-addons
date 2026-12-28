@@ -12,7 +12,7 @@ import tempfile
 
 from verify import ROOT, rows
 
-EXTRA = {"MiniChart", "QuickTrack", "QuestieQuickTrack", "CritShake", "GoldMailCounter"}
+EXTRA = {"PersonalBest", "MiniChart", "QuickTrack", "QuestieQuickTrack", "CritShake", "GoldMailCounter"}
 ADDONS = ROOT / "addons"
 KNOWN = {row["addon"] for row in rows} | EXTRA
 
