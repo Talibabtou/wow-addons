@@ -40,6 +40,9 @@ function P.visit(zone,kind,id,level,wing,mode,class,now,resume)
     end
     if not last then
         last={now,id,zone,level,P.level or 0,mode,class,0,0,0,0,0,0}
+        local expired=db.visits[#db.visits-100]
+        if expired and expired.trash then expired.trash.spells={} end
+        last.kind=kind
         db.visits[#db.visits+1]=last
         db.current=#db.visits
         db.status="Capture active · "..zone.." · niveau "..level
@@ -47,7 +50,7 @@ function P.visit(zone,kind,id,level,wing,mode,class,now,resume)
     return db.current
 end
 
--- A positional tuple per local boss. No spell, target or combat log saved.
+-- A positional tuple per local boss. Only aggregate spell amounts are retained.
 function P.record(r)
     local db=P.db
     local v=db.visits[r.visit]
@@ -58,6 +61,8 @@ function P.record(r)
         r.playerLevel,r.mode,r.day,r.player}
     db.bosses[#db.bosses+1]=tuple
     r.tuple=tuple
+    local expired=db.bosses[#db.bosses-300]
+    if expired then expired.spells=nil end
 end
 function P.measured(r)
     local v=P.db.visits[r.visit]
@@ -71,7 +76,10 @@ function P.unpackBoss(t)
     return {visit=t[1],id=t[2],boss=t[3],stamp=t[4],duration=t[5],win=t[6],
         spec=t[7],level=t[8]>0 and t[8] or nil,playerLevel=t[9],mode=t[10],
         day=t[11],player=t[12],dps=t[13] and t[13]/t[5],source="WoW",scope="P",
-        zone=v[3],class=v[7],map=v[2]}
+        amount=t[13],spells=t.spells,zone=v[3],class=v[7],map=v[2]}
+end
+function P.dungeon(v)
+    return v.kind=="party" or (not v.kind and (v.global~=nil or levels[v[2]]~=nil))
 end
 function P.visitRow(i,v)
     local duration=P.db.current==i and math.max(0,time()-v[1]) or v[8]

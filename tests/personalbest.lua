@@ -75,6 +75,11 @@ C_DamageMeter={
         return {durationSeconds=60,combatSources={{isLocalPlayer=true,totalAmount=amount,specIconID=42}}}
     end
 }
+function UnitGUID() return "player" end
+function C_DamageMeter.GetCombatSessionSourceFromID(id)
+    return {combatSpells={{spellID=1,totalAmount=1000},{spellID=1,totalAmount=2000},
+        {spellID=2,totalAmount="secret"},{spellID=3,totalAmount=id==5 and 12000 or 27000}}}
+end
 loadPB("Capture")
 event:fire("ADDON_LOADED","PersonalBest")
 event:fire("PLAYER_ENTERING_WORLD")
@@ -135,6 +140,8 @@ now=now+25
 amount=30000
 assert(run(6,"Boss").dps==500)
 local row=P.visitRow(2,v)
+assert(v.trash.damage==15000 and v.trash.seconds==15 and v.trash.spells[1]==3000)
+assert(not v.trash.spells[2] and P.unpackBoss(P.db.bosses[#P.db.bosses]).spells[3]==27000)
 assert(row.bossDps==500 and row.dps==600 and row.elapsedDps==450)
 assert(v.global.count==2 and not v.global.partial)
 -- Leaving during the timer must flush once and invalidate the callback.

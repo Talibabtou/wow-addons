@@ -2,9 +2,15 @@
 
 Ouvre `/pbest` ou `/personalbest`. La fenêtre autonome ne dépend ni de FlareUI ni de RaidRoster. Elle reste fermée en combat si tu ne l’ouvres pas. Les données restent dans PersonalBestDB, par personnage. WoW les écrit à la déconnexion ou au rechargement de l’interface.
 
+## Dégâts par sort
+
+Cliquer sur le nom du boss pour afficher ses sorts, ou sur la date pour le comparer. Donjons contient la visite et les boss. Le nom de la visite ouvre les packs hors rencontres signalées par le client. Les anciennes visites sans ventilation ne sont pas recalculées. Le compteur fournit les montants après combat quand ils sont accessibles. Les 300 derniers boss et 100 dernières visites conservent le détail par sort. Les totaux restent conservés. Une source absente ne vaut pas zéro.
+
+Les profils ne contiennent pas le journal des records. La ventilation All Stars nécessite un relevé du combat correspondant. Les DPS arrondis donnent des montants approximatifs. Les infobulles comptent les pièces du profil quand les données sont en cache. Les effets sans seuil lisible restent neutres.
+
 ## Lecture
 
-Personnel compare la sélection à la meilleure victoire de la même source, du même type de parse, personnage, niveau, spécialisation et format sur ce boss. Le parse prime puis le DPS départage les égalités. Sans parse, le DPS sert de référence. Les écarts valent sélection moins référence. Détails du combat conserve les statistiques du rapport.
+Raid compare la sélection à la meilleure victoire de la même source, du même type de parse, personnage, niveau, spécialisation et format sur ce boss. Le parse prime puis le DPS départage les égalités. Sans parse, le DPS sert de référence. Les écarts valent sélection moins référence. Détails du combat conserve les statistiques du rapport.
 
 Le premier All Stars est celui de la spécialisation sur le raid. Son meilleur parse et son meilleur DPS sur le boss peuvent provenir de combats différents. Les objets du profil ne donnent pas l’iLvl de ce record. Les liens sélectionnent l’adresse à copier avec Ctrl+C. La version publique renvoie au classement, les identifiants individuels restent locaux.
 
@@ -31,13 +37,13 @@ Active le compteur natif. Après un boss, attends dix secondes hors combat puis 
 
 La capture expérimentale dépend des événements de rencontre et des sessions lisibles du compteur. Un seul segment récent de même nom et de durée voisine est accepté. Le DPS local utilise les dégâts du joueur divisés par la durée de rencontre. Un segment ambigu ou protégé laisse le DPS vide. Le niveau d’objet provient du client ou d’une moyenne approximative des pièces accessibles. La spécialisation locale peut être représentée par son icône.
 
-## Sorties
+## Donjons
 
 Chaque entrée éligible crée une visite. Un rechargement sur place la conserve. Une sortie suivie d’une nouvelle entrée ouvre une autre visite, même s’il s’agit du même verrouillage. Le temps inclut les trajets. En donjon, la colonne DPS affiche les dégâts du personnage divisés par la durée cumulée des segments de combat lisibles. Cela inclut les packs, les boss et les tentatives ratées. Le panneau de droite indique aussi le DPS sur toute la visite, pauses et trajets compris. Ce dernier chiffre évolue avec le temps écoulé et se recalcule à l’ouverture ou à la mise à jour des résultats.
 
-Chaque segment du compteur natif est compté une seule fois par identifiant depuis l’entrée. Un segment peut contenir plusieurs packs. Le détail des boss dans Personnel et la moyenne des victoires sont indépendants du total. Un astérisque indique une couverture potentiellement partielle (compteur réinitialisé, segment protégé ou manquant). Un tiret signifie que la mesure manque. Une ancienne visite ou un raid conserve le calcul limité aux boss vaincus.
+Chaque segment du compteur natif est compté une seule fois par identifiant depuis l’entrée. Un segment peut contenir plusieurs packs. Le détail des boss dans Donjons et la moyenne des victoires sont indépendants du total. Un astérisque indique une couverture potentiellement partielle (compteur réinitialisé, segment protégé ou manquant). Un tiret signifie que la mesure manque. Une ancienne visite ou un raid conserve le calcul limité aux boss vaincus.
 
-Pour tester, entrer dans un donjon de son niveau, tuer un pack, attendre la fin du combat puis ouvrir Sorties. Vérifier le nombre de segments, engager un boss et contrôler sa ligne dans Personnel. Après une pause, rouvrir la fenêtre pour vérifier que seul le DPS sur la visite baisse. Les identifiants de segments restent temporaires, seuls les totaux et l’indicateur de couverture sont sauvegardés.
+Pour tester, entrer dans un donjon de son niveau, tuer un pack, attendre la fin du combat puis ouvrir Donjons. Vérifier le nombre de segments, engager un boss et contrôler sa ligne dans Donjons. Après une pause, rouvrir la fenêtre pour vérifier que seul le DPS sur la visite baisse. Les identifiants de segments restent temporaires, les totaux, les montants par sort et la couverture sont sauvegardés.
 
 Le filtre local utilise les identifiants de carte du client et les plages inclusives de Runs.lua. Les plages proviennent des données de donjons Forever disponibles localement. Les complexes à plusieurs ailes utilisent leur enveloppe commune sauf quand une aile du Monastère écarlate est identifiée. Les raids sont ouverts à la collecte au niveau 60. Un donjon inconnu est ignoré et son identifiant apparaît dans l’état. Le filtre ne modifie pas les archives déjà enregistrées.
 
@@ -59,6 +65,6 @@ Pour actualiser AllStars.lua, relever ces neuf tableaux au même moment. Conserv
 
 ## Navigation
 
-La molette change de page dans Personnel, Guilde, Sorties et All Stars. Un clic sur une spécialisation affiche son meilleur rang dans les trois raids pour le rôle choisi. Les points sont propres au raid. La fiche affiche le premier de la spé présent dans le top 100, ses meilleurs DPS par boss et les objets visibles sur son profil. Les objets peuvent différer de ceux portés lors des records. Un tiret indique un record absent. Les égalités suivent l’ordre du site. Les noms sont locaux dans Leaders.lua et les fiches publiques restent anonymes.
+La molette change de page dans Raid, Guilde, Donjons et All Stars. Un clic sur une spécialisation affiche son meilleur rang dans les trois raids pour le rôle choisi. Les points sont propres au raid. La fiche affiche le premier de la spé présent dans le top 100, ses meilleurs DPS par boss et les objets visibles sur son profil. Les objets peuvent différer de ceux portés lors des records. Un tiret indique un record absent. Les égalités suivent l’ordre du site. Les noms sont locaux dans Leaders.lua et les fiches publiques restent anonymes.
 
-Le lot local est réessayé à l’ouverture pour le personnage reconnu. Si Personnel est vide et qu’un lot est disponible, vérifier le nom affiché avant de cliquer sur « Charger mon historique privé ». Ce bouton importe sur le personnage connecté. Les combats déjà importés sont ignorés.
+Le lot local est réessayé à l’ouverture pour le personnage reconnu. Si Raid est vide et qu’un lot est disponible, vérifier le nom affiché avant de cliquer sur « Charger mon historique privé ». Ce bouton importe sur le personnage connecté. Les combats déjà importés sont ignorés.

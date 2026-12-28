@@ -47,8 +47,12 @@ local function build()
             b:GetNormalTexture():SetDesaturated(true)
             b:GetNormalTexture():SetVertexColor(.49,.49,.49)
             b:SetPushedTexture("Interface\\Buttons\\UI-Panel-Button-Down")
+            b:GetPushedTexture():SetTexCoord(0,.625,0,.6875)
+            b:GetPushedTexture():SetDesaturated(true)
+            b:GetPushedTexture():SetVertexColor(.46,.46,.46)
         end
         b:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2")
+        b:GetHighlightTexture():SetAlpha(.14)
         if text then b.caption=label(b,0,(h-20)/2,w,text,gold,nil,"CENTER") end
         return b
     end
@@ -126,8 +130,8 @@ local function build()
     end
     local function scoreColor(score)
         if not score then return muted end
-        return score>=99 and "ff80be" or score>=95 and "ff9700" or score>=75 and "bc79ff"
-            or score>=50 and "55aaff" or score>=25 and "67e745" or "c0c0c0"
+        return score>=95 and "ff8000" or score>=75 and "a335ee"
+            or score>=50 and "3399ff" or score>=25 and "1eff00" or "c0c0c0"
     end
     local compare=CreateFrame("Frame",nil,body)
     compare:SetAllPoints()
@@ -213,15 +217,57 @@ local function build()
         fights[i]={label(profile,33,y,288,""),label(profile,326,y,66,"",muted,"GameFontNormalLarge","RIGHT"),
             label(profile,399,y,78,"",teal,nil,"RIGHT")}
     end
+    local slots={"Tête","Cou","Épaules","Dos","Torse","Poignets","Mains","Taille","Jambes","Pieds","Doigt","Doigt","Bijou","Bijou","Arme","Main gauche","Distance"}
+    local function tooltip(b)
+        local id=b.itemID
+        local link="item:"..id..":"..b.enchant
+        local tip=GameTooltip
+        tip:SetOwner(b,"ANCHOR_RIGHT")
+        tip:ClearLines()
+        local info=C_Item.GetItemInfo
+        local name,_,_,_,_,_,_,_,_,_,_,_,_,_,_,set=info(id)
+        if set==0 then set=nil end
+        tip:AddLine(name or P.items[id] or ("Objet "..id),.82,.65,1)
+        tip:AddLine("ID "..id..(b.enchant>0 and ("     Enchantement "..b.enchant) or ""),.7,.78,.85)
+        local data=C_TooltipInfo and C_TooltipInfo.GetHyperlink and C_TooltipInfo.GetHyperlink(link)
+        local inSet=false
+        local count,ready=0,true
+        for _,piece in ipairs(b.ids) do
+            local item,_,_,_,_,_,_,_,_,_,_,_,_,_,_,group=info(piece)
+            if not item then ready=false end
+            if set and set>0 and group==set then count=count+1 end
+        end
+        for i,line in ipairs(data and data.lines or {}) do
+            local t=line.leftText or ""
+            local heading,total=t:match("^(.-)%s*%(%d+%s*/%s*(%d+)%)")
+            if heading then
+                inSet=true
+                tip:AddLine(heading.." ("..(ready and set and count or "?").."/"..total..")",1,.82,.25)
+            elseif inSet then
+                local need=tonumber(t:match("^%((%d+)%)"))
+                if need then
+                    local on=ready and set and count>=need
+                    tip:AddLine(t,on and .35 or .58,on and 1 or .58,.58,true)
+                elseif t:match("^Complet") or t:match("^Set:") then
+                    tip:AddLine(t:gsub("^[^:]+:","Bonus •"),.72,.72,.72,true)
+                end
+            elseif i>1 and t~="" then
+                local c=line.leftColor or {}
+                tip:AddLine(t,c.r or 1,c.g or 1,c.b or 1,true)
+            end
+        end
+        tip:Show()
+    end
     for i=1,17 do
-        local b=button(profile,510,137+(i-1)*22,461,21)
+        local col=i<=9 and 0 or 1
+        local b=button(profile,510+col*233,138+(i-1-col*9)*42,229,40)
         paint(b,false)
-        b.item=label(b,8,0,443,"","e0c3ff")
-        b:SetScript("OnEnter",function(self)
-            GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
-            GameTooltip:SetHyperlink("item:"..self.itemID)
-            GameTooltip:Show()
-        end)
+        b.icon=b:CreateTexture(nil,"ARTWORK")
+        b.icon:SetPoint("TOPLEFT",3,-3)
+        b.icon:SetSize(34,34)
+        b.slot=label(b,44,1,180,"",muted,"GameFontHighlightSmall")
+        b.item=label(b,44,18,181,"","e0c3ff","GameFontHighlightSmall")
+        b:SetScript("OnEnter",tooltip)
         b:SetScript("OnLeave",function() GameTooltip:Hide() end)
         gear[i]=b
     end
@@ -282,7 +328,18 @@ local function build()
             local id=row[5][i]
             b.itemID=id
             b:SetShown(id~=nil)
-            if id then b.item:SetText(P.items[id]) end
+            if id then
+                b.ids,b.enchant=row[5],row[8][i]
+                local _,_,_,loc,icon=C_Item.GetItemInfoInstant(id)
+                b.icon:SetTexture(icon or 134400)
+                b.slot:SetText((_G[loc or ""] or (i==16 and #row[5]==16 and "Distance" or slots[i]))..(b.enchant>0 and "   +"..b.enchant or ""))
+                b.item:SetText(C_Item.GetItemInfo(id) or P.items[id] or ("Objet "..id))
+                if Item and Item.CreateFromItemID then
+                    Item:CreateFromItemID(id):ContinueOnItemLoad(function()
+                        if b.itemID==id then b.item:SetText(C_Item.GetItemInfo(id) or P.items[id]) end
+                    end)
+                end
+            end
         end
     end
     local open=button(stars,545,466,202,30,"Profil, boss et équipement")
@@ -358,6 +415,95 @@ local function build()
     button(stars,20,500,42,26,"<"):SetScript("OnClick",function() changeStars(first-10) end)
     button(stars,69,500,42,26,">"):SetScript("OnClick",function() changeStars(first+10) end)
     local restore=button(body,115,228,300,32,"Charger mon historique privé")
+    local spells=CreateFrame("Frame",nil,f)
+    spells:SetAllPoints()
+    spells:Hide()
+    local returnTo,entries,firstSpell,estimated
+    local caption=label(spells,184,64,780,"",gold,"GameFontNormalLarge")
+    local footer=label(spells,26,507,480,"",muted)
+    local columns={{66,420,"Source"},{500,118,"Part"},{632,170,"Dégâts"},{815,150,"DPS"}}
+    local rows={}
+    for i=0,14 do
+        local y=102+i*26
+        box(spells,20,y,960,25,.065,.07,.08)
+        local row={}
+        rows[i]=row
+        for j,c in ipairs(columns) do
+            row[j]=label(spells,c[1],y+3,c[2],i==0 and c[3] or "",i==0 and gold or white,nil,j==1 and "LEFT" or "RIGHT")
+        end
+        row.icon=spells:CreateTexture(nil,"ARTWORK")
+        row.icon:SetPoint("TOPLEFT",29,-y-2)
+        row.icon:SetSize(23,23)
+    end
+    local totals=label(spells,507,506,455,"",gold,nil,"RIGHT")
+    local function pageSpells(step)
+        local start=firstSpell+step
+        if start<1 or (start>#entries and start>1) then return end
+        firstSpell=start
+        for i=1,14 do
+            local a=entries[start+i-1]
+            local row=rows[i]
+            row.icon:SetTexture(a and a.icon or nil)
+            for j=1,4 do row[j]:SetText(a and a[j] or "") end
+        end
+        footer:SetText(#entries==0 and "Détail des sorts absent de ce relevé." or
+            (start.." – "..math.min(start+13,#entries).." sur "..#entries.."     ·     Molette pour défiler"..(estimated and "     ·     Dégâts estimés depuis les DPS arrondis" or "")))
+    end
+    local function showSpells(parent,name,data)
+        closeLink()
+        returnTo=parent
+        parent:Hide()
+        spells:Show()
+        entries,firstSpell={},1
+        local rates=data.rates or (P.sources and data.key and P.sources[data.key])
+        local total=data.damage or data.amount or 0
+        local seconds=data.seconds or data.duration or 0
+        estimated=rates~=nil
+        if rates then total=data.dps*seconds end
+        totals:SetText(total>0 and seconds>0 and (("%.0f dégâts     ·     %s DPS"):format(total,fmt(total/seconds))) or "")
+        caption:SetText(name..(seconds>0 and total>0 and ("    ·    "..fmt(total/seconds).." DPS") or ""))
+        local sum=0
+        local function add(id,amount)
+            local spell=type(id)=="number" and id>1 and C_Spell.GetSpellInfo(id)
+            local title=(rates and P.sourceNames and P.sourceNames[id]) or spell and spell.name or (type(id)=="string" and id or (id==0 or id==1) and "Mêlée" or "Sort "..id)
+            entries[#entries+1]={title,fmt(100*amount/total).." %",("%.0f"):format(amount),fmt(amount/seconds),
+                icon=id~=1 and spell and spell.iconID or 132223,amount=amount}
+            sum=sum+amount
+        end
+        if total>0 and seconds>0 then
+            for id,amount in pairs(rates or data.spells or {}) do add(id,rates and amount*seconds or amount) end
+            if not rates and sum>0 and total-sum>1 then add("Non détaillé",total-sum) end
+        end
+        table.sort(entries,function(a,b) return a.amount>b.amount end)
+        pageSpells(0)
+
+    end
+    button(spells,20,60,146,30,"<  Retour"):SetScript("OnClick",function()
+        spells:Hide()
+        returnTo:Show()
+        if P.refresh then P.refresh() end
+    end)
+    local damageButton=button(body,318,500,190,26,"Dégâts par sort")
+    damageButton:SetScript("OnClick",function()
+        if chosen.run then showSpells(body,"Packs · "..chosen.zone,chosen.run.trash or {})
+        else showSpells(body,chosen.boss,chosen) end
+    end)
+
+    for i,line in ipairs(fights) do
+        local hit=CreateFrame("Button",nil,profile)
+        hit:SetPoint("TOPLEFT",20,-137-(i-1)*28)
+        hit:SetSize(470,26)
+        hit:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2")
+        hit:GetHighlightTexture():SetAlpha(.14)
+        hit:SetScript("OnClick",function()
+            local boss=line[1]:GetText()
+            if boss and boss~="" then
+                local row=board(raid)[selected]
+                local data=P.starSources and P.starSources[((role-1)*3+raid).."-"..row[1].."-"..i]
+                showSpells(profile,boss,data or {})
+            end
+        end)
+    end
     local expanded=false
     local toggle=button(body,750,490,205,27,"Détails du combat")
     local cached
@@ -365,12 +511,13 @@ local function build()
         closeLink()
         status:SetText(P.db.status or "")
         for i,b in ipairs(tabs) do paint(b,mode==i) end
+        if spells:IsShown() then return end
         if mode==3 then return end
         if mode==5 then showStars() return end
         for _,h in ipairs(headers) do
-            h:SetShown(mode~=4 or h.key~="parse")
+            h:Show()
             paint(h,h.key==sortKey)
-            local title=(h.key=="boss" and mode==4) and "Instance" or h.title
+            local title=(h.key=="boss" and mode==4) and "Donjon / boss" or h.title
             h.text:SetText(title..(h.key==sortKey and (ascending and " ^" or " v") or ""))
         end
         local list=reuse and cached
@@ -384,16 +531,20 @@ local function build()
             end
             if mode==4 then
                 for i,v in ipairs(P.db.visits) do
-                    local row=P.visitRow(i,v)
-                    include(row)
-                    if chosen and chosen.run==v then chosen=row end
+                    if P.dungeon(v) then
+                        local row=P.visitRow(i,v)
+                        include(row)
+                        if chosen and chosen.run==v then chosen=row end
+                    end
                 end
-            else
-                for _,r in ipairs(P.db.rows) do
-                    if r.scope==(mode==1 and "P" or "G") then include(r) end
-                end
-                if mode==1 then
-                    for _,t in ipairs(P.db.bosses) do
+            end
+            for _,r in ipairs(P.db.rows) do
+                if (mode==2 and r.scope=="G") or (r.scope=="P" and
+                    (mode==4 and P.importDungeon(r) or mode==1 and not P.importDungeon(r))) then include(r) end
+            end
+            if mode==1 or mode==4 then
+                for _,t in ipairs(P.db.bosses) do
+                    if P.dungeon(P.db.visits[t[1]])==(mode==4) then
                         local row=P.unpackBoss(t)
                         include(row)
                         if chosen and chosen.visit==t[1] and chosen.stamp==t[4] then chosen=row end
@@ -405,7 +556,7 @@ local function build()
         end
         restore:SetShown(mode==1 and #list==0 and query:GetText()=="" and P.seed~=nil)
         total=#list
-        count:SetText(#list..(mode==4 and " sorties" or " combats"))
+        count:SetText(#list..(mode==4 and " relevés" or " combats"))
         if offset>=#list then offset=0 end
         if not chosen then chosen=list[offset+1] and list[offset+1].r end
         for i,b in ipairs(buttons) do
@@ -419,18 +570,20 @@ local function build()
                 local score=r.parse
                 b.parse:SetText(score or "")
                 if score then
-                    color(b.parse,score>=99 and "ff80be" or score>=95 and "ff9700" or score>=75 and "bc79ff"
-                        or score>=50 and "55aaff" or score>=25 and "67e745" or "b0b0b0")
+                    color(b.parse,score>=95 and "ff8000" or score>=75 and "a335ee"
+                        or score>=50 and "3399ff" or score>=25 and "1eff00" or "b0b0b0")
                 end
-                b.title:SetText((r.win and "" or "Échec · ")..r.boss)
+                b.title:SetText((r.run and "Global · " or r.win and "" or "Échec · ")..r.boss)
                 b.sub:SetText(r.run and ("Niv. "..r.playerLevel.."   ·   "..r.run[9].." victoires") or (r.zone.."   ·   "..r.player))
                 b.rate:SetText(fmt(r.dps)..(r.run and r.run.global and r.run.global.partial and "*" or ""))
                 b.level:SetText(r.level or "—")
             end
         end
-        page:SetText(#list>0 and ((offset+1).." – "..math.min(offset+7,#list).." sur "..#list.."   ·   Molette pour défiler") or "Aucun combat trouvé")
+        page:SetText(#list>0 and ((offset+1).." – "..math.min(offset+7,#list).." sur "..#list) or "Aucun combat trouvé")
         local r=chosen
-        local personalMode=mode==1 and r~=nil
+        damageButton:SetShown(r~=nil)
+        damageButton.caption:SetText(r and r.run and "Dégâts des packs" or "Dégâts par sort")
+        local personalMode=(mode==1 or mode==4) and r and not r.run or false
         compare:SetShown(personalMode and not expanded)
         toggle:SetShown(personalMode)
         toggle.caption:SetText(expanded and "Comparaisons" or "Détails du combat")
@@ -469,12 +622,12 @@ local function build()
                 info[9]=v[13].."/"..v[9].." mesurés   ·   "..v[10].." échecs"
                 info[10]=g.partial and "* Relevé partiel" or "Packs et boss inclus"
                 info[11]="Visite = pauses et trajets inclus"
-                info[12]="Détail des boss dans Personnel"
+                info[12]=v.trash and ("Packs    "..fmt(v.trash.damage/v.trash.seconds).." DPS") or "Packs non mesurés"
             end
             for i,t in ipairs(detail) do t:SetText(info[i]) end
             return
         end
-        if mode==1 and not expanded then
+        if personalMode and not expanded then
             showComparison(r)
             topLink:SetShown(P.topRecord(r)~=nil)
             return
@@ -540,7 +693,21 @@ local function build()
         b.sub=label(b,110,24,219,"",muted,"GameFontHighlightSmall")
         b.rate=label(b,333,15,73,"",teal,nil,"RIGHT")
         b.level=label(b,424,15,46,"",white,nil,"RIGHT")
-        b:SetScript("OnClick",function(self) closeLink() expanded=false chosen=self.record render(true) end)
+        b:SetScript("OnClick",function(self)
+            closeLink()
+            expanded=false
+            chosen=self.record
+            render(true)
+        end)
+        local source=CreateFrame("Button",nil,b)
+        source:SetPoint("TOPLEFT",110,-4)
+        source:SetSize(219,22)
+        source:SetScript("OnClick",function()
+            chosen=b.record
+            expanded=false
+            render(true)
+            damageButton:GetScript("OnClick")()
+        end)
         buttons[i]=b
     end
     for _,h in ipairs(headers) do
@@ -560,7 +727,9 @@ local function build()
     restore:SetScript("OnClick",function() P.restore(true) render() end)
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel",function(_,delta)
-        if delta==0 or mode==3 or profile:IsShown() then return end
+        if delta==0 then return end
+        if spells:IsShown() then pageSpells(delta>0 and -14 or 14) return end
+        if mode==3 or profile:IsShown() then return end
         local direction=delta>0 and -1 or 1
         if mode==5 then changeStars(first+direction*10) else move(direction*7) end
     end)
@@ -609,13 +778,15 @@ local function build()
         input:ClearFocus()
         msg:SetText(n.." combat(s) ajouté(s).")
     end)
-    for i,name in ipairs({"Personnel","Guilde","Importer","Sorties","All Stars"}) do
-        local b=button(f,197+(i-1)*154,11,147,31,name)
+    for position,i in ipairs({1,4,2,5,3}) do
+        local name=({"Raid","Guilde","Importer","Donjons","All Stars"})[i]
+        local b=button(f,197+(position-1)*154,11,147,31,name)
         tabs[i]=b
         b:SetScript("OnClick",function()
             closeLink()
+            spells:Hide()
             profile:Hide()
-            if i==4 and sortKey=="parse" then sortKey,ascending="day",false end
+
             expanded=false
             mode=i
             chosen=nil

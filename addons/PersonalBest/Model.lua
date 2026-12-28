@@ -86,6 +86,15 @@ function P.logsURL(index,spec)
     return base.."zone/rankings/"..z.."?class="..role.."&boss=-1"
 end
 
+function P.importDungeon(r)
+    if raids[norm(r.zone)] then return false end
+    if r.playerLevel and r.playerLevel<60 then return true end
+    for _,v in ipairs(P.db.visits) do
+        if P.dungeon(v) and norm(v[3])==norm(r.zone) then return true end
+    end
+    return false
+end
+
 function P.complete(r)
     if r.source=="WCL" and not r.playerLevel and raids[norm(r.zone)] then
         r.playerLevel=60
