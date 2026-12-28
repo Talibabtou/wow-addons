@@ -4,6 +4,11 @@ Ouvre `/pbest` ou `/personalbest`. La fenêtre autonome ne dépend ni de FlareUI
 
 ## Lecture
 
+Personnel compare la sélection à la meilleure victoire de la même source, du même type de parse, personnage, niveau, spécialisation et format sur ce boss. Le parse prime puis le DPS départage les égalités. Sans parse, le DPS sert de référence. Les écarts valent sélection moins référence. Détails du combat conserve les statistiques du rapport.
+
+Le premier All Stars est celui de la spécialisation sur le raid. Son meilleur parse et son meilleur DPS sur le boss peuvent provenir de combats différents. Les objets du profil ne donnent pas l’iLvl de ce record. Les liens sélectionnent l’adresse à copier avec Ctrl+C. La version publique renvoie au classement, les identifiants individuels restent locaux.
+
+
 Clique sur Date, Parse, Rencontre, DPS ou iLvl pour trier, puis clique à nouveau pour inverser. Les valeurs absentes restent à la fin. Les imports sans niveau de Hyjal, Onyxia et Barrow Deeps reçoivent le niveau 60 avec une mention de sa provenance. Les niveaux explicites et les donjons sont préservés.
 
 Sélectionne un combat. La comparaison utilise les victoires antérieures du même joueur sur le même boss, dans la même instance, le même mode, la même classe, le même niveau de personnage, la même spécialisation et la même source, à un niveau d’objet près. Elle affiche l’écart de DPS à leur médiane. Le compteur et les imports restent séparés. Les imports datés du même jour sont exclus du calcul entre eux. La durée, les buffs et les affectations peuvent expliquer l’écart.

@@ -182,4 +182,25 @@ P.sortRows(sorted,"parse",false)
 assert(sorted[1].r.parse==80 and not sorted[3].r.parse)
 P.sortRows(sorted,"parse",true)
 assert(sorted[1].r.parse==35 and not sorted[3].r.parse)
+local function fight(parse,dps,level)
+    return {source="WCL",zone="Hyjal",boss="Bandalar, gardien du sommet",player="Test",scope="P",
+        spec="Vindicte",playerLevel=60,win=true,parse=parse,dps=dps,level=level}
+end
+local selected,best=fight(30,600,62),fight(55,500,60)
+local wipe=fight(99,800,64)
+wipe.win=false
+P.db.rows={selected,best,wipe}
+assert(P.personalBest(selected)==best)
+local star=P.topRecord(selected)
+assert(star and star.spec==16 and star.index==2 and not star.level)
+selected.boss="Prêtresse de l’éclipse"
+assert(P.topRecord(selected))
+selected.boss="Sylvestris et Voltombre"
+assert(P.topRecord(selected))
+selected.boss="Bandalar, gardien du sommet"
+selected.spec="Sacré"
+assert(not P.topRecord(selected))
+selected.playerLevel=25
+assert(not P.topRecord(selected))
+assert(P.logsURL(9):find("3001?class=Healers",1,true))
 print("PersonalBest OK")

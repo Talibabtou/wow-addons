@@ -1,5 +1,9 @@
 # Versions de PersonalBest
 
+## 0.6.0-alpha
+
+Comparaison au record personnel et au premier All Stars par boss. Priorité au parse, liens à copier et textures du client.
+
 ## 0.5.0-alpha
 
 Fiche du premier par spécialisation, équipement et meilleurs DPS par boss. Fenêtre élargie, tri par colonne et niveau complété pour les trois raids connus.
