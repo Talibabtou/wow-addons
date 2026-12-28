@@ -1,0 +1,1 @@
+-- Optional local display names for the current rankings.

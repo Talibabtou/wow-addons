@@ -5,6 +5,113 @@ local function number(s, max)
     if n and n >= 0 and n <= max then return n end
 end
 
+local raids={hyjal=true,["hyjal summit"]=true,["sommet d'hyjal"]=true,["sommet d’hyjal"]=true,
+    onyxia=true,["onyxia's lair"]=true,["repaire d'onyxia"]=true,["repaire d’onyxia"]=true,["barrow deeps"]=true}
+local classes={PALADIN="Paladin",PRIEST="Prêtre",WARRIOR="Guerrier",DRUID="Druide",
+    HUNTER="Chasseur",WARLOCK="Démoniste",SHAMAN="Chaman",ROGUE="Voleur",MAGE="Mage"}
+local function norm(s)
+    return (s:gsub("[A-Z]",string.lower):gsub("’","'"):gsub("É","é"))
+end
+local function zone(s)
+    local key=norm(s)
+    if not raids[key] then return key end
+    if key=="barrow deeps" then return 1 end
+    return key:find("onyxia",1,true) and 3 or 2
+end
+
+local aliases={
+    ["sylvestris et voltombre"]="sylvestris chandelaube",
+    ["prêtresse de l'éclipse"]="anara noroît",
+}
+local function boss(r)
+    local key=norm(r.boss)
+    return zone(r.zone)==2 and aliases[key] or key
+end
+
+function P.personalBest(r)
+    local best
+    local function consider(v)
+        if not v.win or not v.dps or v.scope~="P" or v.player~=r.player or v.spec~=r.spec
+            or v.playerLevel~=r.playerLevel or v.mode~=r.mode or v.source~=r.source
+            or v.class and r.class and v.class~=r.class then return end
+        if r.source=="WoW" then
+            if r.map~=v.map or r.id~=v.id then return end
+        elseif zone(v.zone)~=zone(r.zone) or boss(v)~=boss(r) or v.metric~=r.metric then return end
+        local score=v.parse or -1
+        if not best or score>(best.parse or -1) or score==(best.parse or -1) and v.dps>best.dps then best=v end
+    end
+    if r.source=="WoW" then
+        for _,t in ipairs(P.db.bosses) do if t[2]==r.id then consider(P.unpackBoss(t)) end end
+    else
+        for _,v in ipairs(P.db.rows) do consider(v) end
+    end
+    return best
+end
+
+function P.topRecord(r)
+    local z=zone(r.zone)
+    if type(z)~="number" or r.playerLevel~=60 then return end
+    local spec=norm(r.spec)
+    if spec=="combat farouche" then spec="farouche" end
+    if spec=="disciple" then spec="discipline" end
+    local id
+    for i,name in pairs(P.specs) do
+        local class,title=name:match("^(.-) · (.+)$")
+        if norm(title)==spec and (not r.class or classes[r.class]==class) then
+            if id then return end
+            id=i
+        end
+    end
+    if not id then return end
+    for index=z,9,3 do
+        for _,row in ipairs(P.boards[index]) do
+            if row[1]==id then
+                for _,hit in ipairs(row[6]) do
+                    if norm(P.encounters[hit[1]])==boss(r) then
+                        return {parse=hit[3],dps=hit[2],level=hit[4],spec=id,index=index,
+                            player=P.names and P.names[index] and P.names[index][id]}
+                    end
+                end
+            end
+        end
+    end
+end
+
+function P.logsURL(index,spec)
+    local z=3003-(index-1)%3
+    local base="https://fr.forever.warcraftlogs.com/"
+    local id=spec and P.profileIDs and P.profileIDs[index] and P.profileIDs[index][spec]
+    if id then return base.."character/id/"..id.."?mode=detailed&zone="..z.."&metric=dps" end
+    local role=({"DPS","Tanks","Healers"})[math.ceil(index/3)]
+    return base.."zone/rankings/"..z.."?class="..role.."&boss=-1"
+end
+
+function P.complete(r)
+    if r.source=="WCL" and not r.playerLevel and raids[norm(r.zone)] then
+        r.playerLevel=60
+        r.inferredLevel=true
+    end
+end
+
+function P.sortRows(list,key,ascending)
+    table.sort(list,function(a,b)
+        local x,y=a.r[key],b.r[key]
+        if x~=y then
+            if x==nil then return false end
+            if y==nil then return true end
+            if ascending then return x<y end
+            return x>y
+        end
+        if a.r.day~=b.r.day then return a.r.day>b.r.day end
+        local ta,tb=a.r.stamp or 0,b.r.stamp or 0
+        if ta~=tb then
+            if key=="day" and ascending then return ta<tb end
+            return ta>tb
+        end
+        return a.n<b.n
+    end)
+end
+
 function P.parse(text)
     if #text > 32000 then return nil, "Lot trop long (32 000 octets maximum)." end
     local batch = {}
@@ -31,6 +138,7 @@ function P.parse(text)
             source="WCL",win=true}
         if not r.duration or r.duration<1 or not r.dps or (f[12]~="" and not r.level)
             or (f[13]~="" and not r.parse) or (f[14]~="" and not r.active) then return nil,err end
+        P.complete(r)
         r.key = table.concat({"WCL",r.report,r.fight,r.player},";")
         batch[#batch+1] = r
     end

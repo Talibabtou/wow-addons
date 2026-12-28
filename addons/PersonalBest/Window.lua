@@ -3,7 +3,8 @@ local frame
 local function build()
     local f=CreateFrame("Frame","PersonalBestWindow",UIParent,"BackdropTemplate")
     frame=f
-    f:SetSize(820,502)
+    f:SetSize(1000,574)
+    if UIParent.GetWidth then f:SetScale(math.min(1,UIParent:GetWidth()/1020,UIParent:GetHeight()/590)) end
     f:SetPoint("CENTER")
     f:SetFrameStrata("DIALOG")
     f:EnableMouse(true)
@@ -13,7 +14,7 @@ local function build()
     f:SetScript("OnDragStart",f.StartMoving)
     f:SetScript("OnDragStop",f.StopMovingOrSizing)
     table.insert(UISpecialFrames,"PersonalBestWindow")
-    local gold,white,muted,teal="ffd36a","fff4db","cbbda2","a5e894"
+    local gold,white,muted,teal="ffd36a","f0f0f0","b6bac1","e0e4ea"
     local function color(o,c)
         local a,b,d=c:match("^(..)(..)(..)$")
         o:SetTextColor(tonumber(a,16)/255,tonumber(b,16)/255,tonumber(d,16)/255)
@@ -39,10 +40,12 @@ local function build()
         local b=CreateFrame("Button",nil,p)
         b:SetPoint("TOPLEFT",x,-y)
         b:SetSize(w,h)
-        b.bg=box(b,0,0,w,h,.31,.065,.045)
+        b.bg=box(b,0,0,w,h,.065,.07,.08)
         if text then
-            box(b,0,0,w,1,.75,.49,.21)
-            box(b,0,h-1,w,1,.48,.28,.10)
+            b:SetNormalTexture("Interface\\Buttons\\UI-Panel-Button-Up")
+            b:GetNormalTexture():SetTexCoord(0,.625,0,.6875)
+            b:GetNormalTexture():SetDesaturated(true)
+            b:GetNormalTexture():SetVertexColor(.49,.49,.49)
             b:SetPushedTexture("Interface\\Buttons\\UI-Panel-Button-Down")
         end
         b:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2")
@@ -51,18 +54,19 @@ local function build()
     end
     local function paint(b,active)
         if b.caption then
-            if active then b.bg:SetColorTexture(.52,.105,.05,1)
-            else b.bg:SetColorTexture(.19,.10,.065,1) end
-            color(b.caption,active and white or gold)
-        elseif active then b.bg:SetColorTexture(.32,.213,.081,1)
-        else b.bg:SetColorTexture(.119,.093,.076,1) end
+            b:GetNormalTexture():SetDesaturated(not active)
+            local light=active and .89 or .44
+            b:GetNormalTexture():SetVertexColor(light,light,light)
+            color(b.caption,active and gold or white)
+        elseif active then b.bg:SetColorTexture(.14,.18,.23,1)
+        else b.bg:SetColorTexture(.065,.07,.08,1) end
     end
     f:SetBackdrop({bgFile="Interface\\DialogFrame\\UI-DialogBox-Background",
         edgeFile="Interface\\DialogFrame\\UI-DialogBox-Border",edgeSize=26,
         tile=true,tileSize=32,insets={left=5,right=5,top=5,bottom=5}})
-    f:SetBackdropColor(.97,.84,.68,1)
-    box(f,12,48,796,1,.57,.37,.14)
-    box(f,12,464,796,1,.45,.28,.12)
+    f:SetBackdropColor(.65,.65,.65,1)
+    box(f,12,48,976,1,.28,.29,.32)
+    box(f,12,540,976,1,.28,.29,.32)
     label(f,20,16,215,"PersonalBest",gold,"GameFontNormalLarge")
     local close=CreateFrame("Button",nil,f,"UIPanelCloseButton")
     close:SetPoint("TOPRIGHT",-4,-6)
@@ -80,32 +84,92 @@ local function build()
     query:SetMaxLetters(60)
     query:SetScript("OnEscapePressed",function(self) self:ClearFocus() end)
     label(body,254,64,270,"Filtrer par boss, instance ou joueur",muted,"GameFontHighlightSmall")
-    local count=label(body,520,64,278,"",teal,nil,"RIGHT")
+    local count=label(body,520,64,456,"",teal,nil,"RIGHT")
     local function panels(parent)
-        box(parent,20,99,490,22,.20,.14,.08)
-        box(parent,522,99,280,329,.38,.26,.12)
-        box(parent,523,100,278,327,.074,.054,.04)
-        box(parent,534,130,256,1,.42,.29,.12)
+        box(parent,20,99,490,22,.10,.11,.13)
+        local inset=CreateFrame("Frame",nil,parent,"BackdropTemplate")
+        inset:SetPoint("TOPLEFT",522,-99)
+        inset:SetSize(458,432)
+        inset:SetFrameLevel(math.max(0,parent:GetFrameLevel()-1))
+        inset:SetBackdrop({bgFile="Interface\\Tooltips\\UI-Tooltip-Background",
+            edgeFile="Interface\\Tooltips\\UI-Tooltip-Border",edgeSize=14,
+            insets={left=3,right=3,top=3,bottom=3}})
+        inset:SetBackdropColor(.027,.031,.04,1)
+        inset:SetBackdropBorderColor(.5,.52,.56,1)
+        for _,y in ipairs({137,216,349}) do
+            local rule=box(parent,542,y,418,1,.27,.29,.32)
+            rule:SetDrawLayer("ARTWORK")
+        end
     end
     panels(body)
-    label(body,24,100,44,"DATE",muted,"GameFontHighlightSmall")
-    local parseTitle=label(body,70,100,47,"PARSE",muted,"GameFontHighlightSmall","CENTER")
-    local heading=label(body,124,100,215,"RENCONTRE",muted,"GameFontHighlightSmall")
-    label(body,353,100,80,"DPS",muted,"GameFontHighlightSmall","RIGHT")
-    label(body,444,100,54,"ILVL",muted,"GameFontHighlightSmall","RIGHT")
-    local detail={}
-    for i,y in ipairs({105,134,157,191,218,241,266,303,328,354,383,408}) do
-        detail[i]=label(body,546,y,258,"",({gold,white,muted,teal,white,white,muted,gold,white,teal,muted,muted})[i],
-            i==4 and "GameFontNormalLarge" or "GameFontHighlight")
+    local sortKey,ascending="day",false
+    local headers={}
+    for i,def in ipairs({{"day","Date",20,53},{"parse","Parse",74,55},{"boss","Rencontre",130,219},
+        {"dps","DPS",350,82},{"level","iLvl",433,77}}) do
+        local b=button(body,def[3],99,def[4],22)
+        b.key,b.title=def[1],def[2]
+        b.text=label(b,0,1,def[4],"",gold,"GameFontHighlightSmall","CENTER")
+        headers[i]=b
     end
-    local prev=button(body,20,432,42,25,"<")
-    local nextPage=button(body,69,432,42,25,">")
+    local detail={}
+    for i,y in ipairs({108,148,177,230,263,291,318,365,397,427,460,491}) do
+        detail[i]=label(body,546,y,410,"",({gold,white,muted,teal,white,white,muted,gold,white,teal,muted,muted})[i],
+            (i==4 or i==1) and "GameFontNormalLarge" or "GameFontHighlight")
+    end
+    local prev=button(body,20,500,42,25,"<")
+    local nextPage=button(body,69,500,42,25,">")
     local total=0
-    local page=label(body,125,435,340,"",muted)
-    local status=label(f,20,470,775,"",muted,"GameFontHighlightSmall")
+    local page=label(body,125,502,340,"",muted)
+    local status=label(f,20,542,958,"",muted,"GameFontHighlightSmall")
     local function fmt(v)
         return v and (("%.1f"):format(v):gsub("%.",",")) or "—"
     end
+    local function scoreColor(score)
+        if not score then return muted end
+        return score>=99 and "ff80be" or score>=95 and "ff9700" or score>=75 and "bc79ff"
+            or score>=50 and "55aaff" or score>=25 and "67e745" or "c0c0c0"
+    end
+    local compare=CreateFrame("Frame",nil,body)
+    compare:SetAllPoints()
+    local title=label(compare,544,108,416,"",gold,"GameFontNormalLarge")
+    local score=label(compare,544,145,192,"",white,"GameFontNormalLarge")
+    local stats=label(compare,737,145,221,"",white,nil,"RIGHT")
+    local meta=label(compare,544,177,416,"",muted)
+    local function section(y)
+        return {label(compare,544,y,418,"",gold),label(compare,544,y+30,135,"",white,"GameFontNormalLarge"),
+            label(compare,680,y+30,280,"",white,nil,"RIGHT"),label(compare,544,y+61,416,"",muted)}
+    end
+    local personal,world=section(229),section(362)
+    local extra=label(compare,544,456,417,"",muted,"GameFontHighlightSmall")
+    local function values(r)
+        return fmt(r.dps).." DPS"..(r.level and ("    ·    iLvl "..r.level) or "")
+    end
+    local function showReference(fields,name,r,v)
+        fields[1]:SetText(name)
+        fields[2]:SetText(v and (v.parse and "Parse "..v.parse or "DPS") or "")
+        color(fields[2],scoreColor(v and v.parse))
+        fields[3]:SetText(v and values(v) or "")
+        local diff={}
+        if v and r.dps and v.dps then
+            diff[1]=(("%+.1f DPS"):format(r.dps-v.dps):gsub("%.",","))
+        end
+        if v and r.level and v.level then diff[#diff+1]=("%+d iLvl"):format(r.level-v.level) end
+        fields[4]:SetText(#diff>0 and ("Ton écart    "..table.concat(diff,"    ·    ")) or "")
+    end
+    local function showComparison(r)
+        title:SetText(r.boss)
+        score:SetText(r.parse and "Parse "..r.parse or "Sans parse")
+        color(score,scoreColor(r.parse))
+        stats:SetText(values(r))
+        meta:SetText(r.spec.."   ·   "..r.day.."   ·   "..("%d:%02d"):format(math.floor(r.duration/60),r.duration%60)
+            ..(r.active and "   ·   "..fmt(r.active).." % actif" or "")..(r.win and "" or "   ·   Échec"))
+        local best=P.personalBest(r)
+        local top=P.topRecord(r)
+        showReference(personal,best and ("Record personnel    ·    "..best.day) or "Aucune victoire comparable",r,best)
+        showReference(world,top and ("N° 1 All Stars    ·    "..(top.player or r.spec)) or "Aucun record All Stars pour ce combat",r,top)
+        extra:SetText(top and ("Records du premier du raid sur ce boss   ·   "..P.asOf) or "")
+    end
+
     local stars=CreateFrame("Frame",nil,f)
     stars:SetAllPoints()
     stars:Hide()
@@ -121,12 +185,109 @@ local function build()
         return (("%.2f"):format(row[3]):gsub("%.",","))
     end
     local function board(index) return P.boards[(role-1)*3+index] end
-    local starPage=label(stars,128,433,660,"",muted)
+    local starPage=label(stars,128,502,660,"",muted)
     local summary={}
-    for i,y in ipairs({105,136,172,205,232,272,302,332,362,402}) do
-        summary[i]=label(stars,540,y,259,"",i==6 and gold or white,
+    for i,y in ipairs({108,146,227,264,298,361,388,412,436,177}) do
+        summary[i]=label(stars,546,y,411,"",i==6 and gold or white,
             i==3 and "GameFontNormalLarge" or "GameFontHighlight")
     end
+    local profile=CreateFrame("Frame",nil,f)
+    profile:SetAllPoints()
+    profile:Hide()
+    local back=button(profile,20,60,146,30,"<  Classement")
+    local player=label(profile,184,64,465,"",gold,"GameFontNormalLarge")
+    local rank=label(profile,650,64,323,"",white,nil,"RIGHT")
+    box(profile,20,103,470,413,.045,.05,.06)
+    box(profile,502,103,477,413,.045,.05,.06)
+    box(profile,20,103,470,31,.11,.12,.14)
+    box(profile,502,103,477,31,.11,.12,.14)
+    local encounterTitle=label(profile,33,108,284,"",gold)
+    label(profile,326,108,66,"Parse",muted,nil,"RIGHT")
+    label(profile,399,108,78,"DPS",gold,nil,"RIGHT")
+    label(profile,516,108,445,"Équipement du profil",gold)
+    label(profile,516,519,460,"Les objets peuvent différer de ceux portés lors des records.",muted,"GameFontHighlightSmall")
+    local fights,gear={},{}
+    for i=1,13 do
+        local y=139+(i-1)*28
+        if i%2==0 then box(profile,21,y-2,468,26,.08,.09,.10) end
+        fights[i]={label(profile,33,y,288,""),label(profile,326,y,66,"",muted,"GameFontNormalLarge","RIGHT"),
+            label(profile,399,y,78,"",teal,nil,"RIGHT")}
+    end
+    for i=1,17 do
+        local b=button(profile,510,137+(i-1)*22,461,21)
+        paint(b,false)
+        b.item=label(b,8,0,443,"","e0c3ff")
+        b:SetScript("OnEnter",function(self)
+            GameTooltip:SetOwner(self,"ANCHOR_RIGHT")
+            GameTooltip:SetHyperlink("item:"..self.itemID)
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave",function() GameTooltip:Hide() end)
+        gear[i]=b
+    end
+    local function leader(row)
+        local names=P.names and P.names[(role-1)*3+raid]
+        return names and names[row[1]] or "Premier de la spé"
+    end
+    local link=CreateFrame("EditBox",nil,f,"InputBoxTemplate")
+    link:SetSize(690,24)
+    link:SetPoint("TOPLEFT",260,-539)
+    link:SetAutoFocus(false)
+    link:Hide()
+    local function closeLink()
+        link:ClearFocus()
+        link:Hide()
+    end
+    link:SetScript("OnEscapePressed",closeLink)
+    link:SetScript("OnEnterPressed",closeLink)
+    local function copyURL(url)
+        status:SetText("Ctrl+C pour copier   ·   Échap pour fermer")
+        link:Show()
+        link:SetText(url)
+        link:SetFocus()
+        link:HighlightText()
+    end
+    link:SetScript("OnHide",function() status:SetText("") end)
+    button(stars,753,466,202,30,"Lien du classement"):SetScript("OnClick",function()
+        copyURL(P.logsURL((role-1)*3+raid))
+    end)
+    button(profile,20,517,168,23,P.profileIDs and "Lien du profil" or "Lien du classement"):SetScript("OnClick",function()
+        copyURL(P.logsURL((role-1)*3+raid,board(raid)[selected][1]))
+    end)
+    local topLink=button(compare,544,490,190,27,P.profileIDs and "Lien du profil" or "Lien du classement")
+    topLink:SetScript("OnClick",function()
+        local top=P.topRecord(chosen)
+        if top then copyURL(P.logsURL(top.index,top.spec)) end
+    end)
+
+    local function openProfile()
+        closeLink()
+        local row=board(raid)[selected]
+        stars:Hide()
+        profile:Show()
+        player:SetText(leader(row).."   ·   "..P.specs[row[1]])
+        rank:SetText("Niv. "..row[7].."   ·   1er spé   ·   #"..row[2].." "..roleNames[role].."   ·   "..points(row).." pts")
+        encounterTitle:SetText(raidNames[raid].."   ·   Meilleurs DPS")
+        local results={}
+        for _,entry in ipairs(row[6]) do results[entry[1]]=entry end
+        for i,line in ipairs(fights) do
+            local ref=board(raid)[1][6][i]
+            local hit=ref and results[ref[1]]
+            line[1]:SetText(ref and P.encounters[ref[1]] or "")
+            line[2]:SetText(hit and hit[3] or "")
+            color(line[2],scoreColor(hit and hit[3]))
+            line[3]:SetText(ref and fmt(hit and hit[2]) or "")
+        end
+        for i,b in ipairs(gear) do
+            local id=row[5][i]
+            b.itemID=id
+            b:SetShown(id~=nil)
+            if id then b.item:SetText(P.items[id]) end
+        end
+    end
+    local open=button(stars,545,466,202,30,"Profil, boss et équipement")
+    open:SetScript("OnClick",openProfile)
+    back:SetScript("OnClick",function() closeLink() profile:Hide() stars:Show() end)
     local function showStars()
         for i=1,3 do
             paint(raidBtns[i],i==raid)
@@ -156,7 +317,7 @@ local function build()
         color(summary[3],gold)
         summary[4]:SetText("Meilleur rang mondial   #"..row[2])
         summary[5]:SetText(row[4]..(row[4]==1 and " place" or " places").." dans le top 100")
-        summary[6]:SetText("Meilleur rang par raid")
+        summary[6]:SetText("Meilleur rang de la spé par raid")
         for i,zone in ipairs(raidNames) do
             local result="hors top 100"
             for _,other in ipairs(board(i)) do
@@ -165,18 +326,19 @@ local function build()
             summary[6+i]:SetText(zone.."   "..result)
             color(summary[6+i],i==raid and gold or muted)
         end
-        summary[10]:SetText("Score de raid, distinct du DPS")
-        starPage:SetText(first.." – "..math.min(first+9,#data).." sur "..#data.." spécialisations   ·   Molette pour défiler")
+        summary[10]:SetText(leader(row).."    ·    Niveau "..row[7])
+        starPage:SetText(first.." – "..math.min(first+9,#data).." sur "..#data.." spécialisations  ")
         status:SetText("Warcraft Logs Forever   ·   "..P.asOf.."   ·   Top 100 par rôle, toutes régions")
     end
     local function changeStars(start)
         if start<1 or start>#board(raid) then return end
+        closeLink()
         first,selected=start,start
         showStars()
     end
     for i=1,3 do
         raidBtns[i]=button(stars,20+(i-1)*132,60,126,28,raidNames[i])
-        roleBtns[i]=button(stars,470+(i-1)*112,60,106,28,roleNames[i])
+        roleBtns[i]=button(stars,540+(i-1)*148,60,142,28,roleNames[i])
         raidBtns[i]:SetScript("OnClick",function() raid=i changeStars(1) end)
         roleBtns[i]:SetScript("OnClick",function() role=i changeStars(1) end)
     end
@@ -185,25 +347,32 @@ local function build()
     label(stars,318,100,90,"POINTS",muted,"GameFontHighlightSmall","RIGHT")
     label(stars,415,100,84,"TOP 100",muted,"GameFontHighlightSmall","RIGHT")
     for i=1,10 do
-        local b=button(stars,20,124+(i-1)*30,490,28)
-        b.rank=label(b,6,4,50,"",gold)
-        b.spec=label(b,65,4,249,"")
-        b.score=label(b,315,4,73,"",white,nil,"RIGHT")
-        b.n=label(b,411,4,68,"",muted,nil,"RIGHT")
-        b:SetScript("OnClick",function() selected=first+i-1 showStars() end)
+        local b=button(stars,20,124+(i-1)*37,490,35)
+        b.rank=label(b,6,7,50,"",gold)
+        b.spec=label(b,65,7,249,"")
+        b.score=label(b,315,7,73,"",white,nil,"RIGHT")
+        b.n=label(b,411,7,68,"",muted,nil,"RIGHT")
+        b:SetScript("OnClick",function() selected=first+i-1 showStars() openProfile() end)
         lines[i]=b
     end
-    button(stars,20,430,42,26,"<"):SetScript("OnClick",function() changeStars(first-10) end)
-    button(stars,69,430,42,26,">"):SetScript("OnClick",function() changeStars(first+10) end)
+    button(stars,20,500,42,26,"<"):SetScript("OnClick",function() changeStars(first-10) end)
+    button(stars,69,500,42,26,">"):SetScript("OnClick",function() changeStars(first+10) end)
     local restore=button(body,115,228,300,32,"Charger mon historique privé")
+    local expanded=false
+    local toggle=button(body,750,490,205,27,"Détails du combat")
     local cached
     local function render(reuse)
-        status:SetText(P.db.status or "Capture locale   •   Aucun envoi en ligne")
+        closeLink()
+        status:SetText(P.db.status or "")
         for i,b in ipairs(tabs) do paint(b,mode==i) end
         if mode==3 then return end
         if mode==5 then showStars() return end
-        parseTitle:SetShown(mode~=4)
-        heading:SetText(mode==4 and "INSTANCE" or "RENCONTRE")
+        for _,h in ipairs(headers) do
+            h:SetShown(mode~=4 or h.key~="parse")
+            paint(h,h.key==sortKey)
+            local title=(h.key=="boss" and mode==4) and "Instance" or h.title
+            h.text:SetText(title..(h.key==sortKey and (ascending and " ^" or " v") or ""))
+        end
         local list=reuse and cached
         if not list then
             list={}
@@ -231,12 +400,7 @@ local function build()
                     end
                 end
             end
-            table.sort(list,function(a,b)
-                if a.r.day~=b.r.day then return a.r.day>b.r.day end
-                if a.r.stamp and b.r.stamp then return a.r.stamp>b.r.stamp end
-                if a.r.stamp or b.r.stamp then return a.r.stamp~=nil end
-                return a.n<b.n
-            end)
+            P.sortRows(list,sortKey,ascending)
             cached=list
         end
         restore:SetShown(mode==1 and #list==0 and query:GetText()=="" and P.seed~=nil)
@@ -266,6 +430,11 @@ local function build()
         end
         page:SetText(#list>0 and ((offset+1).." – "..math.min(offset+7,#list).." sur "..#list.."   ·   Molette pour défiler") or "Aucun combat trouvé")
         local r=chosen
+        local personalMode=mode==1 and r~=nil
+        compare:SetShown(personalMode and not expanded)
+        toggle:SetShown(personalMode)
+        toggle.caption:SetText(expanded and "Comparaisons" or "Détails du combat")
+        color(detail[4],teal)
         for _,t in ipairs(detail) do t:SetText("") end
         if not r then
             detail[1]:SetText(mode==4 and "Aucune sortie" or mode==2 and "Historique de guilde" or "Historique personnel")
@@ -288,7 +457,7 @@ local function build()
                 fmt(r.dps).." DPS sur boss",v[9].." victoires   ·   "..v[10].." échecs",
                 v[13].." victoires mesurées","iLvl initial   "..(r.level or "—"),"Méthode",
                 "Dégâts cumulés sur les victoires","divisés par leur durée cumulée.",
-                "Hors packs et temps de trajet.", "Carte "..v[2].."   ·   Mode "..v[6]}
+                "Hors packs et temps de trajet.", ""}
             local g=v.global
             if g then
                 info[4]=fmt(r.dps).." DPS en combat"
@@ -305,29 +474,82 @@ local function build()
             for i,t in ipairs(detail) do t:SetText(info[i]) end
             return
         end
+        if mode==1 and not expanded then
+            showComparison(r)
+            topLink:SetShown(P.topRecord(r)~=nil)
+            return
+        end
         local median,n=P.compare(r)
         local guild,gn=P.compare(r,true)
         local delta=median and median>0 and ((r.dps/median-1)*100)
-        local lines={r.boss,r.player.."   ·   "..r.spec,r.day.."   ·   "..r.source.."   ·   Niv. "..(r.playerLevel or "?"),
-            fmt(r.dps).." DPS",("Durée   %d:%02d     iLvl   %s"):format(math.floor(r.duration/60),r.duration%60,r.level or "—"),
-            "Activité   "..(r.active and fmt(r.active).." %" or "—"),
-            (r.metric=="rapport" and "Parse du rapport   " or "Parse historique   ")..(r.parse or "—").."     •     "..(r.win and "Victoire" or "Échec"),
-            "À équipement proche",n and n>0 and ("Médiane   "..fmt(median).." DPS") or
-            ((n==0 or (r.win and r.mode=="?")) and "Aucune référence comparable" or "Comparaison indisponible"),
-            delta and ("%+.1f %% sur %d combat(s)"):format(delta,n) or "—",
-            guild and ("Guilde   "..fmt(guild).." DPS ("..gn..")") or "Même niveau et spé   ·   iLvl ±1",r.source=="WCL" and (r.report.."   ·   #"..r.fight) or ("Format   "..r.mode)}
+        local level=r.playerLevel and ("   ·   Niv. "..r.playerLevel) or ""
+        local lines={r.boss,r.player.."   ·   "..r.spec..level,r.zone.."   ·   "..r.day.."   ·   "..(r.win and "Victoire" or "Échec"),
+            (r.parse and ("Parse "..r.parse.."     /     ") or "")..fmt(r.dps).." DPS",
+            ("Durée    %d:%02d"):format(math.floor(r.duration/60),r.duration%60),
+            r.level and ("Équipement    iLvl "..r.level) or "",
+            r.active and ("Activité    "..fmt(r.active).." %") or "",
+            "Sur ce boss",r.source=="WCL" and "Source    Warcraft Logs" or "Source    Compteur de jeu","","",""}
+        if median or guild then
+            lines[8]="À équipement proche    ·    iLvl ±1"
+            lines[9]=median and ("Médiane    "..fmt(median).." DPS sur "..n.." combat(s)") or ""
+            lines[10]=delta and ("%+.1f %% sur la médiane"):format(delta) or ""
+            lines[11]=guild and ("Guilde    "..fmt(guild).." DPS ("..gn..")") or ""
+        else
+            local best,high,wins=nil,nil,0
+            for _,entry in ipairs(list) do
+                local v=entry.r
+                if v.win and v.boss==r.boss and v.zone==r.zone and v.player==r.player and v.spec==r.spec
+                    and v.playerLevel==r.playerLevel and v.source==r.source and v.mode==r.mode then
+                    wins=wins+1
+                    if v.dps and (not best or v.dps>best) then best=v.dps end
+                    if v.parse and v.metric==r.metric and (not high or v.parse>high) then high=v.parse end
+                end
+            end
+            lines[8]=wins>1 and ("Sur ce boss   ·   "..wins.." victoires") or "Relevé"
+            if wins>1 and best then lines[10]="Meilleur DPS    "..fmt(best) end
+            if wins>1 and high then lines[11]="Meilleur parse    "..high end
+            if wins<=1 and r.report then
+                local top,sum,count=nil,0,0
+                for _,v in ipairs(P.db.rows) do
+                    if v.report==r.report and v.player==r.player and v.zone==r.zone and v.scope==r.scope
+                        and v.spec==r.spec and v.parse and v.metric==r.metric then
+                        count,sum=count+1,sum+v.parse
+                        if not top or v.parse>top.parse then top=v end
+                    end
+                end
+                if count>1 then
+                    lines[8]="Dans ce rapport   ·   "..count.." combats classés"
+                    lines[9]="Parse moyen    "..fmt(sum/count)
+                    lines[10]="Meilleur parse    "..top.parse.."   ·   "..top.boss
+                    lines[11]=r.metric=="rapport" and "Warcraft Logs   ·   Parses du rapport" or "Warcraft Logs   ·   Parses historiques"
+                elseif r.parse then
+                    lines[10]=r.metric=="rapport" and "Parse du rapport" or "Parse historique"
+                end
+            end
+        end
+        if r.inferredLevel then lines[12]="Niveau déduit du raid" end
+        color(detail[4],scoreColor(r.parse))
         for i,t in ipairs(detail) do t:SetText(lines[i]) end
     end
+    toggle:SetScript("OnClick",function() closeLink() expanded=not expanded render(true) end)
     for i=1,7 do
-        local b=button(body,20,124+(i-1)*43,490,40)
-        b.day=label(b,6,10,47,"",muted,"GameFontHighlightSmall")
-        b.parse=label(b,50,10,47,"",white,nil,"CENTER")
-        b.title=label(b,104,1,225,"",white)
-        b.sub=label(b,104,18,225,"",muted,"GameFontHighlightSmall")
-        b.rate=label(b,333,10,80,"",teal,nil,"RIGHT")
-        b.level=label(b,424,10,54,"",white,nil,"RIGHT")
-        b:SetScript("OnClick",function(self) chosen=self.record render(true) end)
+        local b=button(body,20,124+(i-1)*53,490,50)
+        b.day=label(b,6,15,47,"",muted,"GameFontHighlightSmall")
+        b.parse=label(b,57,15,47,"",white,"GameFontNormalLarge","CENTER")
+        b.title=label(b,110,5,219,"",white)
+        b.sub=label(b,110,24,219,"",muted,"GameFontHighlightSmall")
+        b.rate=label(b,333,15,73,"",teal,nil,"RIGHT")
+        b.level=label(b,424,15,46,"",white,nil,"RIGHT")
+        b:SetScript("OnClick",function(self) closeLink() expanded=false chosen=self.record render(true) end)
         buttons[i]=b
+    end
+    for _,h in ipairs(headers) do
+        h:SetScript("OnClick",function(self)
+            if sortKey==self.key then ascending=not ascending else ascending=self.key=="boss" end
+            sortKey=self.key
+            chosen,offset=nil,0
+            render()
+        end)
     end
     local function move(step)
         if step>0 and offset+7>=total then return end
@@ -338,7 +560,7 @@ local function build()
     restore:SetScript("OnClick",function() P.restore(true) render() end)
     f:EnableMouseWheel(true)
     f:SetScript("OnMouseWheel",function(_,delta)
-        if delta==0 or mode==3 then return end
+        if delta==0 or mode==3 or profile:IsShown() then return end
         local direction=delta>0 and -1 or 1
         if mode==5 then changeStars(first+direction*10) else move(direction*7) end
     end)
@@ -348,7 +570,7 @@ local function build()
     label(imp,22,78,770,"Importer des victoires   /   format PB1",gold,"GameFontNormalLarge")
     label(imp,22,109,770,"Une ligne par joueur et par boss. Utilise P pour toi ou G pour la guilde. Les liens seuls ne suffisent pas.",white)
     label(imp,22,137,780,"P;date;rapport;combat;joueur;spé;instance;boss;mode;secondes;DPS;iLvl;parse;activité;historique;CLASSE;niveau",muted,"GameFontHighlightSmall")
-    box(imp,20,171,780,202,.11,.08,.05)
+    box(imp,20,171,780,202,.05,.055,.06)
     local scroll=CreateFrame("ScrollFrame",nil,imp,"UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT",30,-180)
     scroll:SetSize(735,182)
@@ -388,9 +610,13 @@ local function build()
         msg:SetText(n.." combat(s) ajouté(s).")
     end)
     for i,name in ipairs({"Personnel","Guilde","Importer","Sorties","All Stars"}) do
-        local b=button(f,197+(i-1)*118,11,112,31,name)
+        local b=button(f,197+(i-1)*154,11,147,31,name)
         tabs[i]=b
         b:SetScript("OnClick",function()
+            closeLink()
+            profile:Hide()
+            if i==4 and sortKey=="parse" then sortKey,ascending="day",false end
+            expanded=false
             mode=i
             chosen=nil
             offset=0

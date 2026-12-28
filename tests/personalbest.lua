@@ -10,6 +10,9 @@ for _,data in ipairs(P.boards) do
     local count,last=0,0
     for _,r in ipairs(data) do
         assert(P.specs[r[1]] and r[2]>last and r[3]>0)
+        assert(r[7]==60 and #r[5]>0 and #r[6]>0)
+        for _,id in ipairs(r[5]) do assert(P.items[id]) end
+        for _,hit in ipairs(r[6]) do assert(P.encounters[hit[1]] and hit[2]>0 and hit[3]<=100) end
         last=r[2]
         count=count+r[4]
     end
@@ -165,4 +168,39 @@ assert(#P.db.rows==1)
 P.db.rows={}
 P.restore(true)
 assert(#P.db.rows==1)
+local example={source="WCL",zone="Hyjal"}
+P.complete(example)
+assert(example.playerLevel==60 and example.inferredLevel)
+example={source="WCL",zone="Onyxia",playerLevel=51}
+P.complete(example)
+assert(example.playerLevel==51 and not example.inferredLevel)
+example={source="WCL",zone="WC"}
+P.complete(example)
+assert(not example.playerLevel)
+local sorted={{r={parse=35}},{r={}},{r={parse=80}}}
+P.sortRows(sorted,"parse",false)
+assert(sorted[1].r.parse==80 and not sorted[3].r.parse)
+P.sortRows(sorted,"parse",true)
+assert(sorted[1].r.parse==35 and not sorted[3].r.parse)
+local function fight(parse,dps,level)
+    return {source="WCL",zone="Hyjal",boss="Bandalar, gardien du sommet",player="Test",scope="P",
+        spec="Vindicte",playerLevel=60,win=true,parse=parse,dps=dps,level=level}
+end
+local selected,best=fight(30,600,62),fight(55,500,60)
+local wipe=fight(99,800,64)
+wipe.win=false
+P.db.rows={selected,best,wipe}
+assert(P.personalBest(selected)==best)
+local star=P.topRecord(selected)
+assert(star and star.spec==16 and star.index==2 and not star.level)
+selected.boss="Prêtresse de l’éclipse"
+assert(P.topRecord(selected))
+selected.boss="Sylvestris et Voltombre"
+assert(P.topRecord(selected))
+selected.boss="Bandalar, gardien du sommet"
+selected.spec="Sacré"
+assert(not P.topRecord(selected))
+selected.playerLevel=25
+assert(not P.topRecord(selected))
+assert(P.logsURL(9):find("3001?class=Healers",1,true))
 print("PersonalBest OK")
