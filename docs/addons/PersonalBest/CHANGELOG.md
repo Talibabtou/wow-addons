@@ -1,5 +1,9 @@
 # Versions de PersonalBest
 
+## 0.7.0-alpha
+
+Onglets Raid et Donjons, dégâts par sort, grille d’équipement et enchantements, boutons atténués et parses orange dès 95.
+
 ## 0.6.0-alpha
 
 Comparaison au record personnel et au premier All Stars par boss. Priorité au parse, liens à copier et textures du client.

@@ -25,11 +25,28 @@ local function gear()
     end
     if n>=12 then return math.floor(sum/n+.5) end
 end
+local function breakdown(id,unit)
+    local guid=plain(unit.sourceGUID) or UnitGUID("player")
+    if not guid then return end
+    local source=C_DamageMeter.GetCombatSessionSourceFromID(id,Enum.DamageMeterType.DamageDone,guid)
+    local totals={}
+    for _,spell in ipairs(plain(source.combatSpells) or {}) do
+        local key,value=plain(spell.spellID),plain(spell.totalAmount)
+        if type(key)=="number" and type(value)=="number" and value>0 then
+            totals[key]=(totals[key] or 0)+value
+        end
+    end
+    if next(totals) then return totals end
+end
+local function spells(id,unit)
+    local ok,result=pcall(breakdown,id,unit)
+    if ok then return result end
+end
 local function lookup(r)
     local api=C_DamageMeter
     if not api or not Enum or not Enum.DamageMeterType then return end
     local list=plain(api.GetAvailableCombatSessions())
-    local hit
+    local hit,session
     for _,s in ipairs(list or {}) do
         local id,name=plain(s.sessionID),plain(s.name)
         if id and name==r.boss and not P.known[id] then
@@ -37,7 +54,7 @@ local function lookup(r)
             local t=data and (plain(data.durationSeconds) or plain(s.durationSeconds))
             if t and t>0 and math.abs(t-r.duration)<=math.max(4,r.duration*.05) then
                 if hit then return end
-                hit=data
+                hit,session=data,id
             end
         end
     end
@@ -46,7 +63,7 @@ local function lookup(r)
         if plain(unit.isLocalPlayer) then
             local amount=plain(unit.totalAmount)
             if type(amount)=="number" and amount>=0 then
-                return amount,plain(unit.specIconID)
+                return amount,plain(unit.specIconID),spells(session,unit)
             end
         end
     end
@@ -57,10 +74,11 @@ end
 local function read(r,attempt)
     if pending~=r then return end
     if not InCombatLockdown() then
-        local ok,amount,icon=pcall(lookup,r)
+        local ok,amount,icon,details=pcall(lookup,r)
         if ok and amount then
             r.amount,r.dps=amount,amount/r.duration
-            if icon and icon>0 then r.spec=r.class.." #"..icon end
+            r.tuple.spells=details
+            if r.spec=="?" and icon and icon>0 then r.spec=r.class.." #"..icon end
             P.measured(r)
             pending=nil
             local success,list=pcall(C_DamageMeter.GetAvailableCombatSessions)
@@ -123,11 +141,12 @@ local function collect(w)
         elseif not w.seen[id] then
             local data=plain(meter.GetCombatSessionFromID(id,Enum.DamageMeterType.DamageDone))
             local seconds=data and (plain(data.durationSeconds) or plain(s.durationSeconds))
-            local amount
+            local amount,player
             if type(seconds)=="number" and seconds>0 then
                 for _,source in ipairs(plain(data.combatSources) or {}) do
                     if plain(source.isLocalPlayer) then
                         amount=plain(source.totalAmount)
+                        player=source
                         break
                     end
                 end
@@ -138,6 +157,22 @@ local function collect(w)
                 sum.seconds=sum.seconds+seconds
                 sum.count=sum.count+1
                 w.found=true
+                local v=P.db.visits[w.index]
+                local boss=w.encounter or pull~=nil
+                for i=#P.db.bosses,1,-1 do
+                    local t=P.db.bosses[i]
+                    if t[1]<w.index then break end
+                    if t[1]==w.index and t[3]==plain(s.name) then boss=true break end
+                end
+                if not boss then
+                    v.trash=v.trash or {damage=0,seconds=0,spells={}}
+                    local trash=v.trash
+                    trash.damage=trash.damage+amount
+                    trash.seconds=trash.seconds+seconds
+                    for key,value in pairs(spells(id,player) or {}) do
+                        trash.spells[key]=(trash.spells[key] or 0)+value
+                    end
+                end
             else
                 incomplete=true
             end
@@ -223,6 +258,7 @@ events:SetScript("OnEvent",function(self,event,...)
         end
     elseif event=="ENCOUNTER_START" then
         local id,name,diff,size=...
+        if watch then watch.encounter=true end
         pull=nil
         local idx,lvl=visit(true)
         if not idx then return end
@@ -262,6 +298,7 @@ events:SetScript("OnEvent",function(self,event,...)
         if not visit(true) then return end
         if watch.waiting then watch.total.partial=true end
         watch.revision=watch.revision+1
+        watch.encounter=pull~=nil
         watch.fighting=true
         watch.found=false
         watch.waiting=false
