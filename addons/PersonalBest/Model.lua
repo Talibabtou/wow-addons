@@ -28,6 +28,22 @@ local function boss(r)
     return zone(r.zone)==2 and aliases[key] or key
 end
 
+-- Only tuple references, never persisted. Captures append in chronological order.
+local indexed,byBoss,count
+local function history(id)
+    local list=P.db.bosses
+    if indexed~=list or #list<count then indexed,byBoss,count=list,{},0 end
+    for i=count+1,#list do
+        local t=list[i]
+        if t[2] then
+            local bucket=byBoss[t[2]] or {}
+            bucket[#bucket+1]=t
+            byBoss[t[2]]=bucket
+        end
+    end
+    count=#list
+    return byBoss[id] or {}
+end
 function P.personalBest(r)
     local best
     local function consider(v)
@@ -41,7 +57,7 @@ function P.personalBest(r)
         if not best or score>(best.parse or -1) or score==(best.parse or -1) and v.dps>best.dps then best=v end
     end
     if r.source=="WoW" then
-        for _,t in ipairs(P.db.bosses) do if t[2]==r.id then consider(P.unpackBoss(t)) end end
+        for _,t in ipairs(history(r.id)) do consider(P.unpackBoss(t)) end
     else
         for _,v in ipairs(P.db.rows) do consider(v) end
     end
@@ -63,12 +79,14 @@ function P.topRecord(r)
         end
     end
     if not id then return end
-    for index=z,9,3 do
+    -- Local captures and PB1 imports only measure damage.
+    for index=z,6,3 do
         for _,row in ipairs(P.boards[index]) do
             if row[1]==id then
-                for _,hit in ipairs(row[6]) do
+                for i,hit in ipairs(row[6]) do
                     if norm(P.encounters[hit[1]])==boss(r) then
-                        return {parse=hit[3],dps=hit[2],level=hit[4],spec=id,index=index,
+                        local data=P.starSources and P.starSources[index.."-"..id.."-"..i]
+                        return {parse=hit[3],dps=hit[2],level=hit[4] or (data and data.dps==hit[2] and data.level or nil),spec=id,index=index,
                             player=P.names and P.names[index] and P.names[index][id]}
                     end
                 end
@@ -81,7 +99,8 @@ function P.logsURL(index,spec)
     local z=3003-(index-1)%3
     local base="https://fr.forever.warcraftlogs.com/"
     local id=spec and P.profileIDs and P.profileIDs[index] and P.profileIDs[index][spec]
-    if id then return base.."character/id/"..id.."?mode=detailed&zone="..z.."&metric=dps" end
+    if id then return base.."character/id/"..id.."?mode=detailed&zone="..z..(index>=7 and "&metric=hps" or "&metric=dps") end
+    if index>=7 then return base.."zone/rankings/"..z.."?boss=-1&metric=hps" end
     local role=({"DPS","Tanks","Healers"})[math.ceil(index/3)]
     return base.."zone/rankings/"..z.."?class="..role.."&boss=-1"
 end
@@ -103,7 +122,7 @@ function P.complete(r)
 end
 
 function P.sortRows(list,key,ascending)
-    table.sort(list,function(a,b)
+    local function before(a,b)
         local x,y=a.r[key],b.r[key]
         if x~=y then
             if x==nil then return false end
@@ -118,7 +137,22 @@ function P.sortRows(list,key,ascending)
             return ta>tb
         end
         return a.n<b.n
-    end)
+    end
+    -- Single chronological streams, including old imports, often only need reversal.
+    if key=="day" and #list>1 then
+        local reverse=before(list[2],list[1])
+        for i=3,#list do
+            if before(list[i],list[i-1])~=reverse then return table.sort(list,before) end
+        end
+        if reverse then
+            for i=1,math.floor(#list/2) do
+                local j=#list+1-i
+                list[i],list[j]=list[j],list[i]
+            end
+        end
+        return
+    end
+    table.sort(list,before)
 end
 
 function P.parse(text)
@@ -197,8 +231,8 @@ function P.compare(r,peers)
     end
     if r.source=="WoW" then
         if peers then return end
-        for _,t in ipairs(P.db.bosses) do
-            if t[2]==r.id then consider(P.unpackBoss(t)) end
+        for _,t in ipairs(history(r.id)) do
+            consider(P.unpackBoss(t))
         end
     else
         for _,s in ipairs(P.db.rows) do consider(s) end

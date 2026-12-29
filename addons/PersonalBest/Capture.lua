@@ -42,6 +42,33 @@ local function spells(id,unit)
     local ok,result=pcall(breakdown,id,unit)
     if ok then return result end
 end
+local generation=0
+local function sum(values)
+    local n=0
+    for _,amount in pairs(values or {}) do n=n+amount end
+    return n
+end
+-- Some sessions publish a total before their spell list. Only merge the
+-- increase in coverage for this session, never its damage total again.
+local function recover(id,unit,total,previous,target,attempt,epoch)
+    if attempt>4 or total<=sum(previous) or not C_DamageMeter.GetCombatSessionSourceFromID then return end
+    C_Timer.After(attempt,function()
+        if generation~=epoch then return end
+        local fresh=not InCombatLockdown() and spells(id,unit)
+        if fresh and sum(fresh)>sum(previous) and sum(fresh)<=total then
+            local dest=P.unpackSpells(target.spells) or {}
+            for k,n in pairs(previous or {}) do
+                local remaining=(dest[k] or 0)-n
+                dest[k]=remaining>0 and remaining or nil
+            end
+            for k,n in pairs(fresh) do dest[k]=(dest[k] or 0)+n end
+            target.spells=dest
+            previous=fresh
+            if P.refresh then P.refresh() end
+        end
+        recover(id,unit,total,previous,target,attempt+1,epoch)
+    end)
+end
 local function lookup(r)
     local api=C_DamageMeter
     if not api or not Enum or not Enum.DamageMeterType then return end
@@ -63,7 +90,7 @@ local function lookup(r)
         if plain(unit.isLocalPlayer) then
             local amount=plain(unit.totalAmount)
             if type(amount)=="number" and amount>=0 then
-                return amount,plain(unit.specIconID),spells(session,unit)
+                return amount,plain(unit.specIconID),spells(session,unit),session,unit
             end
         end
     end
@@ -74,13 +101,14 @@ end
 local function read(r,attempt)
     if pending~=r then return end
     if not InCombatLockdown() then
-        local ok,amount,icon,details=pcall(lookup,r)
+        local ok,amount,icon,details,session,unit=pcall(lookup,r)
         if ok and amount then
             r.amount,r.dps=amount,amount/r.duration
             r.tuple.spells=details
             if r.spec=="?" and icon and icon>0 then r.spec=r.class.." #"..icon end
             P.measured(r)
             pending=nil
+            recover(session,unit,amount,details,r.tuple,1,generation)
             local success,list=pcall(C_DamageMeter.GetAvailableCombatSessions)
             if success and plain(list) then
                 for _,s in ipairs(list) do
@@ -169,9 +197,11 @@ local function collect(w)
                     local trash=v.trash
                     trash.damage=trash.damage+amount
                     trash.seconds=trash.seconds+seconds
-                    for key,value in pairs(spells(id,player) or {}) do
+                    local parts=spells(id,player)
+                    for key,value in pairs(parts or {}) do
                         trash.spells[key]=(trash.spells[key] or 0)+value
                     end
+                    recover(id,player,amount,parts,trash,1,generation)
                 end
             else
                 incomplete=true
@@ -289,6 +319,7 @@ events:SetScript("OnEvent",function(self,event,...)
         C_Timer.After(1,function() read(r,1) end)
         update()
     elseif event=="DAMAGE_METER_RESET" then
+        generation=generation+1
         if watch then
             watch.total.partial=true
             watch.seen={}
@@ -312,7 +343,9 @@ events:SetScript("OnEvent",function(self,event,...)
         end
         if not pull and pending then C_Timer.After(11,prepare) end
     elseif event=="PLAYER_LEAVING_WORLD" then
+        if pending and not InCombatLockdown() then read(pending,5) end
         finishWatch()
+        generation=generation+1
         local v=P.db.visits[P.db.current]
         if v then
             v[8]=math.max(0,time()-v[1])

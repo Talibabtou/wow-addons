@@ -1,4 +1,22 @@
 local _,P=...
+-- Old snapshots stay readable without keeping a Lua hash table per fight.
+function P.packSpells(values)
+    if type(values)~="table" then return values end
+    local pairsList={}
+    for id,amount in pairs(values) do
+        if type(id)~="number" or type(amount)~="number" then return values end
+        pairsList[#pairsList+1]=("%.0f=%.17g"):format(id,amount)
+    end
+    return table.concat(pairsList,";")
+end
+function P.unpackSpells(values)
+    if type(values)~="string" then return values end
+    local out={}
+    for id,amount in values:gmatch("(%-?%d+)=([^;]+)") do
+        out[tonumber(id)]=tonumber(amount)
+    end
+    return out
+end
 -- GetInstanceInfo map IDs (not Warcraft Logs zone IDs). Inclusive Forever ranges.
 local levels={
     [3065]={13,20}, [389]={13,18}, [43]={15,24}, [2999]={15,22},
@@ -40,8 +58,8 @@ function P.visit(zone,kind,id,level,wing,mode,class,now,resume)
     end
     if not last then
         last={now,id,zone,level,P.level or 0,mode,class,0,0,0,0,0,0}
-        local expired=db.visits[#db.visits-100]
-        if expired and expired.trash then expired.trash.spells={} end
+        local expired=db.visits[#db.visits-9]
+        if expired and expired.trash then expired.trash.spells=P.packSpells(expired.trash.spells) end
         last.kind=kind
         db.visits[#db.visits+1]=last
         db.current=#db.visits
@@ -61,8 +79,8 @@ function P.record(r)
         r.playerLevel,r.mode,r.day,r.player}
     db.bosses[#db.bosses+1]=tuple
     r.tuple=tuple
-    local expired=db.bosses[#db.bosses-300]
-    if expired then expired.spells=nil end
+    local expired=db.bosses[#db.bosses-30]
+    if expired then expired.spells=P.packSpells(expired.spells) end
 end
 function P.measured(r)
     local v=P.db.visits[r.visit]
