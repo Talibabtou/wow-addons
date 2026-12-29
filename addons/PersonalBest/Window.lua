@@ -123,7 +123,7 @@ local function build()
     local prev=button(body,20,500,42,25,"<")
     local nextPage=button(body,69,500,42,25,">")
     local total=0
-    local page=label(body,125,502,340,"",muted)
+    local page=label(body,125,502,183,"",muted)
     local status=label(f,20,542,735,"",muted,"GameFontHighlightSmall")
     local function fmt(v)
         return v and (("%.1f"):format(v):gsub("%.",",")) or "—"
@@ -235,14 +235,15 @@ local function build()
     box(profile,502,103,477,31,.11,.12,.14)
     local encounterTitle=label(profile,33,108,284,"",gold)
     label(profile,326,108,66,"Parse",muted,nil,"RIGHT")
-    label(profile,399,108,78,"DPS",gold,nil,"RIGHT")
+    local rateTitle=label(profile,399,108,78,"DPS",gold,nil,"RIGHT")
+    local dispelTitle=label(profile,258,108,64,"Dissip.",muted,nil,"RIGHT")
     label(profile,516,108,445,"Équipement du profil",gold)
     label(profile,516,519,460,"Les objets peuvent différer de ceux portés lors des records.",muted,"GameFontHighlightSmall")
     local fights,gear={},{}
     for i=1,13 do
         local y=139+(i-1)*28
         fights[i]={label(profile,33,y,288,""),label(profile,326,y,66,"",muted,"GameFontNormalLarge","RIGHT"),
-            label(profile,399,y,78,"",teal,nil,"RIGHT")}
+            label(profile,399,y,78,"",teal,nil,"RIGHT"),label(profile,260,y,62,"",white,nil,"RIGHT")}
     end
     local slots={"Tête","Cou","Épaules","Dos","Torse","Poignets","Mains","Taille","Jambes","Pieds","Doigt","Doigt","Bijou","Bijou","Arme","Main gauche","Distance"}
     local function itemLabel(b,id)
@@ -341,9 +342,34 @@ local function build()
         if top then copyURL(P.logsURL(top.index,top.spec)) end
     end)
 
-    local profileDamage=button(profile,780,539,197,26,"Dégâts par sort")
-    local absent=label(profile,210,518,278,"Sans détail par sort",muted,"GameFontHighlightSmall")
-    local fightData,fightName
+    local profileDamage=button(profile,296,517,192,23,"Dégâts par sort")
+    local absent=label(profile,205,518,280,"Sans détail par sort",muted,"GameFontHighlightSmall")
+    local fightData,fightName,reportURL
+    local reportLink=button(profile,191,517,102,23,"Rapport")
+    reportLink:SetScript("OnClick",function() if reportURL then copyURL(reportURL) end end)
+    local function selectFight(selectedLine)
+        closeLink()
+        reportURL=P.reportLinks and P.reportLinks[selectedLine.key]
+        reportLink:SetShown(reportURL~=nil and selectedLine.data~=nil)
+        fightData,fightName=selectedLine.data,selectedLine[1]:GetText()
+        for _,line in ipairs(fights) do line.active:SetShown(line==selectedLine and line.hit:IsShown()) end
+        profileDamage:SetShown(fightData~=nil)
+        absent:SetShown(not fightData)
+        encounterTitle:SetText(fightData and (raidNames[raid].."   ·   "..("%d:%02d"):format(
+            math.floor(fightData.duration/60),fightData.duration%60)..(fightData.level and "   ·   iLvl "..fightData.level or "")) or raidNames[raid])
+    end
+    for i,line in ipairs(fights) do
+        local y=137+(i-1)*28
+        line.active=box(profile,21,y,468,26,.17,.19,.22)
+        line.active:SetDrawLayer("BORDER")
+        local hit=CreateFrame("Button",nil,profile)
+        hit:SetPoint("TOPLEFT",20,-y)
+        hit:SetSize(470,26)
+        hit:SetHighlightTexture("Interface\\Buttons\\UI-Listbox-Highlight2")
+        hit:GetHighlightTexture():SetAlpha(.1)
+        hit:SetScript("OnClick",function() selectFight(line) end)
+        line.hit=hit
+    end
     local function openProfile()
         fightData,fightName=nil,nil
         closeLink()
@@ -352,23 +378,32 @@ local function build()
         profile:Show()
         player:SetText(leader(row).."   ·   "..P.specs[row[1]])
         rank:SetText("Niv. "..row[7].."   ·   1er spé   ·   #"..row[2].." "..roleNames[role].."   ·   "..points(row).." pts")
-        encounterTitle:SetText(raidNames[raid].."   ·   Meilleurs DPS")
-        local indices={}
+        rateTitle:SetText(role==3 and "HPS" or "DPS")
+        dispelTitle:SetShown(role==3)
+        encounterTitle:SetWidth(role==3 and 226 or 284)
+        profileDamage.caption:SetText(role==3 and "Soins et dissipations" or "Dégâts par sort")
+        local indices,firstData={}
         for i,entry in ipairs(board(raid)[1][6]) do indices[entry[1]]=i end
         for i,line in ipairs(fights) do
             local hit=row[6][i]
             local index=hit and indices[hit[1]]
-            local data=index and P.starSources and P.starSources[((role-1)*3+raid).."-"..row[1].."-"..index]
-            if data and data.rates and next(data.rates) then
-                fightData,fightName=data,P.encounters[hit[1]]
+            line.key=index and ((role-1)*3+raid).."-"..row[1].."-"..index
+            local data=index and P.starSources and P.starSources[line.key]
+            line.hit:SetShown(hit~=nil)
+            line.data=nil
+            if data and data.packed and data.packed~="" and data.dps==hit[2] and (data.healing==true)==(role==3) and data.duration>0 then
+                line.data=data
+                firstData=firstData or line
             end
             line[1]:SetText(hit and P.encounters[hit[1]] or "")
             line[2]:SetText(hit and hit[3] or "")
             color(line[2],scoreColor(hit and hit[3]))
             line[3]:SetText(hit and fmt(hit[2]) or "")
+            line[1]:SetWidth(role==3 and 225 or 288)
+            line[4]:SetText(line.data and line.data.dispels or "")
+            color(line[1],line.data and gold or white)
         end
-        profileDamage:SetShown(fightData~=nil)
-        absent:SetShown(not fightData)
+        selectFight(firstData or fights[1])
         for i,b in ipairs(gear) do
             local id=row[5][i]
             b.itemID=id
@@ -486,6 +521,19 @@ local function build()
         row.icon:SetSize(23,23)
     end
     local totals=label(spells,507,506,455,"",gold,nil,"RIGHT")
+    local auxiliary={}
+    for _,id in ipairs({8516,10608,10610,1260198,27655,350026,9910,15851,16549,16559,16560,13241,
+        23063,1269282,1307940,1308131,1308132,1300240,17407,23687,-17490,439440}) do auxiliary[id]=true end
+    local function barColor(id,name)
+        if id==0 or id==1 or id==75 or id==6603 then return 1,1,1 end
+        if id=="Non détaillé" then return .48,.5,.53 end
+        if auxiliary[id] or name:find("Furie%-des%-vents") or name:find("Trait de flam")
+            or name:find("Dynamite") or name:find("sapeur") or name:find("Fouet de flammes")
+            or name:find("Toucher du tombeau") or name:find("Lumière dans l’obscurité") then
+            return .74,.48,1
+        end
+        return .97,.78,.34
+    end
     local function pageSpells(step)
         local start=firstSpell+step
         if start<1 or (start>#entries and start>1) then return end
@@ -496,12 +544,15 @@ local function build()
             row.bg:SetShown(a~=nil)
             row.track:SetShown(a~=nil)
             row.bar:SetShown(a~=nil)
-            if a then row.bar:SetWidth(math.max(1,213*a.amount/math.max(1,entries[1].amount))) end
+            if a then
+                row.bar:SetWidth(math.max(1,213*a.amount/math.max(1,entries[1].amount)))
+                row.bar:SetColorTexture(barColor(a.id,a[1]))
+            end
             row.icon:SetTexture(a and a.icon or nil)
             for j=1,4 do row[j]:SetText(a and a[j] or "") end
         end
         footer:SetText(#entries==0 and "Détail des sorts absent de ce relevé." or
-            (start.." – "..math.min(start+13,#entries).." sur "..#entries.."     ·     Molette"..(estimated and "     ·     Dégâts estimés" or "")))
+            (start.." – "..math.min(start+13,#entries).." sur "..#entries.."     ·     Molette"..(estimated and "     ·     Montants estimés" or "")))
     end
     local function showSpells(parent,name,data)
         closeLink()
@@ -509,19 +560,29 @@ local function build()
         parent:Hide()
         spells:Show()
         entries,firstSpell={},1
-        local rates=data.rates or (P.sources and data.key and P.sources[data.key])
+        local rates=P.sources and data.key and P.sources[data.key]
+        if data.packed then
+            rates=P.unpackSpells(data.packed)
+            for id,value in pairs(rates) do rates[id]=value/10 end
+        end
+        local unit=data.healing and "HPS" or "DPS"
+        local amountName=data.healing and "Soins" or "Dégâts"
+        rows[0][3]:SetText(amountName)
+        rows[0][4]:SetText(unit)
         local total=data.damage or data.amount or 0
         local seconds=data.seconds or data.duration or 0
         estimated=rates~=nil
         if rates then total=data.dps*seconds end
-        totals:SetText(total>0 and seconds>0 and (("%.0f dégâts     ·     %s DPS"):format(total,fmt(total/seconds))) or "")
-        caption:SetText(name..(seconds>0 and total>0 and ("    ·    "..fmt(total/seconds).." DPS") or ""))
+        totals:SetText(total>0 and seconds>0 and (("%.0f %s     ·     %s %s"):format(total,amountName,fmt(total/seconds),unit)) or "")
+        local info=data.healing and ("    ·    Dissipations   "..(data.dispels or "—")
+            ..(data.overheal and "    ·    Sursoin   "..data.overheal or "")) or ""
+        caption:SetText(name..(seconds>0 and ("    ·    "..fmt(total/seconds).." "..unit) or "")..info)
         local sum=0
         local function add(id,amount)
             local spell=type(id)=="number" and id>1 and C_Spell.GetSpellInfo(id)
-            local title=(rates and P.sourceNames and P.sourceNames[id]) or spell and spell.name or (type(id)=="string" and id or (id==0 or id==1) and "Mêlée" or "Sort "..id)
+            local title=(data.packed and P.starNames[id]) or (rates and P.sourceNames and P.sourceNames[id]) or spell and spell.name or (type(id)=="string" and id or (id==0 or id==1) and "Mêlée" or "Sort "..id)
             entries[#entries+1]={title,fmt(100*amount/total).." %",("%.0f"):format(amount),fmt(amount/seconds),
-                icon=id~=1 and spell and spell.iconID or 132223,amount=amount}
+                icon=id~=1 and spell and spell.iconID or 132223,amount=amount,id=id}
             sum=sum+amount
         end
         if total>0 and seconds>0 then
@@ -537,7 +598,7 @@ local function build()
         returnTo:Show()
         if P.refresh then P.refresh() end
     end)
-    local damageButton=button(body,780,539,197,26,"Dégâts par sort")
+    local damageButton=button(body,318,500,190,26,"Dégâts par sort")
     damageButton:SetScript("OnClick",function()
         if chosen.run then showSpells(body,"Packs · "..chosen.zone,chosen.run.trash or {})
         else showSpells(body,chosen.boss,chosen) end
@@ -546,7 +607,7 @@ local function build()
     profileDamage:SetScript("OnClick",function()
         if fightData then showSpells(profile,fightName,fightData) end
     end)
-    local missing=label(body,780,542,195,"Sans détail par sort",muted,"GameFontHighlightSmall","RIGHT")
+    local missing=label(body,318,502,190,"Sans détail par sort",muted,"GameFontHighlightSmall","RIGHT")
     local expanded=P.db.expanded==true
     local toggle=button(body,750,490,205,27,"Détails du combat")
     local cached
@@ -568,7 +629,7 @@ local function build()
             list={}
             local q=query:GetText():lower()
             local function include(r)
-                if (r.zone.." "..r.boss.." "..r.player):lower():find(q,1,true) then
+                if q=="" or (r.zone.." "..r.boss.." "..r.player):lower():find(q,1,true) then
                     list[#list+1]={r=r,n=#list+1}
                 end
             end
@@ -588,9 +649,12 @@ local function build()
             if mode==1 or mode==4 then
                 for _,t in ipairs(P.db.bosses) do
                     if P.dungeon(P.db.visits[t[1]])==(mode==4) then
-                        local row=P.unpackBoss(t)
-                        include(row)
-                        if chosen and chosen.visit==t[1] and chosen.stamp==t[4] then chosen=row end
+                        if q=="" and sortKey=="day" then
+                            list[#list+1]={r={day=t[11],stamp=t[4]},tuple=t,n=#list+1}
+                        else
+                            include(P.unpackBoss(t))
+                        end
+                        if chosen and chosen.visit==t[1] and chosen.stamp==t[4] then chosen=P.unpackBoss(t) end
                     end
                 end
             end
@@ -601,14 +665,15 @@ local function build()
         total=#list
         count:SetText(#list..(mode==4 and " relevés" or " combats"))
         if offset>=#list then offset=0 end
-        if not chosen then chosen=list[offset+1] and list[offset+1].r end
+
         for i,b in ipairs(buttons) do
             local item=list[i+offset]
-            local r=item and item.r
+            local r=item and (item.tuple and P.unpackBoss(item.tuple) or item.r)
+            if not chosen then chosen=r end
             b.record=r
             b:SetShown(r~=nil)
             if r then
-                paint(b,r==chosen)
+                paint(b,r==chosen or (r.visit and r.visit==chosen.visit and r.stamp==chosen.stamp))
                 b.day:SetText(r.day:sub(9).."/"..r.day:sub(6,7))
                 local score=r.parse
                 b.parse:SetText(score or "")
@@ -682,52 +747,41 @@ local function build()
         local median,n=P.compare(r)
         local guild,gn=P.compare(r,true)
         local delta=median and median>0 and ((r.dps/median-1)*100)
-        local level=r.playerLevel and ("   ·   Niv. "..r.playerLevel) or ""
-        local lines={r.boss,r.player.."   ·   "..r.spec..level,r.zone.."   ·   "..r.day.."   ·   "..(r.win and "Victoire" or "Échec"),
-            (r.parse and ("Parse "..r.parse.."     /     ") or "")..fmt(r.dps).." DPS",
-            ("Durée    %d:%02d"):format(math.floor(r.duration/60),r.duration%60),
-            r.level and ("Équipement    iLvl "..r.level) or "",
-            r.active and ("Activité    "..fmt(r.active).." %") or "",
-            "Sur ce boss",r.source=="WCL" and "Source    Warcraft Logs" or "Source    Compteur de jeu","","",""}
+        local duration=("%d:%02d"):format(math.floor(r.duration/60),r.duration%60)
+        local lines={r.boss,r.player.."   ·   "..r.spec.."   ·   "..r.zone,
+            r.day.."   ·   "..(r.win and "Victoire" or "Échec").."   ·   "..r.source,
+            (r.parse and "Parse "..r.parse or "Sans parse").."     |cffffffff"..fmt(r.dps).." DPS|r",
+            "Durée   "..duration.."      Équipement   "..(r.level or "—").." iLvl",
+            "Activité   "..(r.active and fmt(r.active).." %" or "—"),
+            r.amount and ("Dégâts   "..("%.0f"):format(r.amount)) or r.dps and ("Montants estimés   "..("%.0f"):format(r.dps*r.duration)) or "",
+            "À équipement proche   ·   iLvl ±1","","","",""}
         if median or guild then
-            lines[8]="À équipement proche    ·    iLvl ±1"
             lines[9]=median and ("Médiane    "..fmt(median).." DPS sur "..n.." combat(s)") or ""
             lines[10]=delta and change(delta,("%+.1f %% sur la médiane"):format(delta)) or ""
             lines[11]=guild and ("Guilde    "..fmt(guild).." DPS ("..gn..")") or ""
         else
-            local best,high,wins=nil,nil,0
-            for _,entry in ipairs(list) do
-                local v=entry.r
-                if v.win and v.boss==r.boss and v.zone==r.zone and v.player==r.player and v.spec==r.spec
-                    and v.playerLevel==r.playerLevel and v.source==r.source and v.mode==r.mode then
-                    wins=wins+1
-                    if v.dps and (not best or v.dps>best) then best=v.dps end
-                    if v.parse and v.metric==r.metric and (not high or v.parse>high) then high=v.parse end
-                end
+            local rates=P.sources and r.key and P.sources[r.key]
+            local sources={}
+            for id,value in pairs(rates or P.unpackSpells(r.spells) or {}) do
+                local spell=type(id)=="number" and id>1 and C_Spell.GetSpellInfo(id)
+                local name=(rates and P.sourceNames and P.sourceNames[id]) or spell and spell.name
+                    or (id==1 or id==0) and "Mêlée" or tostring(id)
+                sources[#sources+1]={name,rates and value or value/r.duration}
             end
-            lines[8]=wins>1 and ("Sur ce boss   ·   "..wins.." victoires") or "Relevé"
-            if wins>1 and best then lines[10]="Meilleur DPS    "..fmt(best) end
-            if wins>1 and high then lines[11]="Meilleur parse    "..high end
-            if wins<=1 and r.report then
-                local top,sum,count=nil,0,0
-                for _,v in ipairs(P.db.rows) do
-                    if v.report==r.report and v.player==r.player and v.zone==r.zone and v.scope==r.scope
-                        and v.spec==r.spec and v.parse and v.metric==r.metric then
-                        count,sum=count+1,sum+v.parse
-                        if not top or v.parse>top.parse then top=v end
-                    end
+            table.sort(sources,function(a,b) return a[2]>b[2] end)
+            if #sources>0 and r.dps and r.dps>0 then
+                lines[8]="Principales sources    ·    Part et DPS"
+                for i=1,math.min(3,#sources) do
+                    local name,value=sources[i][1],sources[i][2]
+                    lines[8+i]=("|cffffffff%s %%|r     %s DPS     %s"):format(fmt(100*value/r.dps),fmt(value),name)
                 end
-                if count>1 then
-                    lines[8]="Dans ce rapport   ·   "..count.." combats classés"
-                    lines[9]="Parse moyen    "..fmt(sum/count)
-                    lines[10]="Meilleur parse    "..top.parse.."   ·   "..top.boss
-                    lines[11]=r.metric=="rapport" and "Warcraft Logs   ·   Parses du rapport" or "Warcraft Logs   ·   Parses historiques"
-                elseif r.parse then
-                    lines[10]=r.metric=="rapport" and "Parse du rapport" or "Parse historique"
-                end
+            else
+                lines[8]="Historique du boss"
+                local best=P.personalBest(r)
+                lines[9]=best and ("Record    "..fmt(best.dps).." DPS    ·    "..best.day) or "Aucune victoire comparable"
+                lines[10]="Aucun relevé antérieur à iLvl ±1"
             end
         end
-        if r.inferredLevel then lines[12]="Niveau déduit du raid" end
         color(detail[4],scoreColor(r.parse))
         for i,t in ipairs(detail) do t:SetText(lines[i]) end
     end

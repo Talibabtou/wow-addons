@@ -1,5 +1,13 @@
 # Versions de PersonalBest
 
+## 0.9.0-alpha
+
+- Détail par sort sur 600 combats All Stars. Soigneurs classés en HPS, avec sursoin et dissipations du joueur sur chaque combat.
+
+- Dégâts par sort sous la liste de gauche, sélection du boss All Stars et couleurs par source.
+- Détails du combat centrés sur les contributions et les comparaisons à équipement proche.
+- Index local par boss et lecture à la demande dans la vue chronologique.
+
 ## 0.8.0-alpha
 
 - Sélection des combats séparée de l’ouverture des sorts, vue détaillée mémorisée et barres de dégâts.

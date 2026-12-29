@@ -4,9 +4,9 @@ Ouvre `/pbest` ou `/personalbest`. La fenêtre autonome ne dépend ni de FlareUI
 
 ## Dégâts par sort
 
-Sélectionner une ligne puis utiliser le bouton en bas à droite pour les sorts du boss ou des packs. La vue de comparaison ou de détail reste sélectionnée. Les barres sont relatives à la première source. Les sources absentes sont signalées. Le compteur est interrogé à nouveau si les détails tardent à arriver. Les anciens détails disponibles sont conservés sous forme compacte après 30 boss ou 10 visites. Le volume total augmente avec les combats. Les relevés déjà privés de détail ne sont pas reconstitués.
+Sélectionner une ligne puis utiliser le bouton sous le tableau de gauche pour les sorts du boss ou des packs. La vue de comparaison ou de détail reste sélectionnée. Les barres sont relatives à la première source. Les sources absentes sont signalées. Le compteur est interrogé à nouveau si les détails tardent à arriver. Les anciens détails disponibles sont conservés sous forme compacte après 30 boss ou 10 visites. Le volume total augmente avec les combats. Les relevés déjà privés de détail ne sont pas reconstitués.
 
-Les profils ne contiennent pas le journal des records. La ventilation All Stars nécessite un relevé du combat correspondant. Les DPS arrondis donnent des montants approximatifs. Les infobulles comptent les pièces du profil quand les données sont en cache. Les effets sans seuil lisible restent neutres.
+Les boss en doré disposent du détail. Sélectionner la ligne puis utiliser le bouton sous la liste. Blanc pour les attaques automatiques, violet pour les effets auxiliaires reconnus, jaune pour les autres sorts. La durée et l’iLvl viennent du combat au meilleur DPS, qui peut différer du meilleur parse. La ventilation All Stars nécessite un relevé du combat correspondant. Les DPS arrondis donnent des montants approximatifs. Les infobulles comptent les pièces du profil quand les données sont en cache. Les effets sans seuil lisible restent neutres.
 
 ## Lecture
 
@@ -51,15 +51,21 @@ Les tableaux numériques visits et bosses ne conservent ni événements individu
 
 ## All Stars
 
+Le filtre de rôle Healers seul conserve le classement des dégâts. Utiliser Soins (metric=hps) pour les soigneurs. Les dissipations individuelles et le sursoin se lisent sur le même combat que le maximum de HPS. Les points All Stars restent ceux du site. Les comparaisons personnelles de dégâts excluent les profils de soin.
+
+Le fichier commun contient une seule photographie des records pour tous les personnages. Le champ interne dps contient le débit de la métrique sélectionnée, avec healing=true pour les HPS. Les contributions sont enregistrées en dixièmes par seconde et décodées à l’ouverture. Aucun événement brut ni rapport nominatif dans ce fichier. Les montants calculés sont approximatifs.
+
+La base personnelle garde l’historique complet. Un index temporaire par boss accélère les comparaisons. La liste chronologique ne construit les fiches détaillées que pour les lignes visibles. Les tris, les recherches et les sauvegardes restent sensibles au volume total.
+
 Le relevé du 28 décembre 2026 regroupe les cent premières places par rôle, toutes régions. Chaque spécialisation affiche son meilleur rang observé, les points associés et son nombre de places. Les ex æquo suivent l’ordre publié. Une spécialisation absente du tableau peut exister hors du top 100. Les points agrégés d’un raid ne sont pas des DPS, des HPS ni des percentiles par boss.
 
 | Raid | DPS | Tanks | Soigneurs |
 | --- | --- | --- | --- |
-| Barrow Deeps | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3003?class=DPS&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3003?class=Tanks&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3003?class=Healers&boss=-1) |
-| Hyjal Summit | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3002?class=DPS&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3002?class=Tanks&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3002?class=Healers&boss=-1) |
-| Onyxia | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3001?class=DPS&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3001?class=Tanks&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3001?class=Healers&boss=-1) |
+| Barrow Deeps | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3003?class=DPS&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3003?class=Tanks&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3003?boss=-1&metric=hps) |
+| Hyjal Summit | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3002?class=DPS&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3002?class=Tanks&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3002?boss=-1&metric=hps) |
+| Onyxia | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3001?class=DPS&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3001?class=Tanks&boss=-1) | [Top 100](https://fr.forever.warcraftlogs.com/zone/rankings/3001?boss=-1&metric=hps) |
 
-Pour actualiser AllStars.lua, relever ces neuf tableaux au même moment. Conserver pour chaque spécialisation le premier rang, son score et le nombre de lignes parmi les 100 premières. Relever aussi les objets du profil et les meilleurs DPS de la seule spécialisation classée pour chaque boss. Conserver la liste complète des boss sur la première ligne de chaque tableau. Actualiser la date du relevé et lancer les tests. Les noms et les liens des joueurs restent hors du dépôt.
+Pour actualiser AllStars.lua, relever ces neuf tableaux au même moment. Conserver pour chaque spécialisation le premier rang, son score et le nombre de lignes parmi les 100 premières. Relever aussi les objets du profil et les meilleurs HPS des soigneurs ou DPS des autres rôles pour la seule spécialisation classée pour chaque boss. Conserver la liste complète des boss sur la première ligne de chaque tableau. Actualiser la date du relevé et lancer les tests. Les noms et les liens des joueurs restent hors du dépôt.
 
 [Versions](CHANGELOG.md)
 

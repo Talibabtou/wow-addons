@@ -199,6 +199,15 @@ P.sortRows(sorted,"parse",false)
 assert(sorted[1].r.parse==80 and not sorted[3].r.parse)
 P.sortRows(sorted,"parse",true)
 assert(sorted[1].r.parse==35 and not sorted[3].r.parse)
+local history={}
+for i=1,25 do history[i]={r={day="2026-01-01",stamp=i},n=i} end
+P.sortRows(history,"day",false)
+assert(history[1].n==25 and history[25].n==1)
+P.sortRows(history,"day",true)
+assert(history[1].n==1 and history[25].n==25)
+history[2],history[5]=history[5],history[2]
+P.sortRows(history,"day",false)
+assert(history[21].n==5 and history[24].n==2)
 local function fight(parse,dps,level)
     return {source="WCL",zone="Hyjal",boss="Bandalar, gardien du sommet",player="Test",scope="P",
         spec="Vindicte",playerLevel=60,win=true,parse=parse,dps=dps,level=level}
@@ -209,7 +218,7 @@ wipe.win=false
 P.db.rows={selected,best,wipe}
 assert(P.personalBest(selected)==best)
 local star=P.topRecord(selected)
-assert(star and star.spec==16 and star.index==2 and not star.level)
+assert(star and star.spec==16 and star.index==2 and star.level>0)
 selected.boss="Prêtresse de l’éclipse"
 assert(P.topRecord(selected))
 selected.boss="Sylvestris et Voltombre"
@@ -219,5 +228,29 @@ selected.spec="Sacré"
 assert(not P.topRecord(selected))
 selected.playerLevel=25
 assert(not P.topRecord(selected))
-assert(P.logsURL(9):find("3001?class=Healers",1,true))
+assert(P.logsURL(9):find("3001?boss=-1&metric=hps",1,true))
+selected.playerLevel,selected.class=60,"PALADIN"
+assert(not P.topRecord(selected))
+local covered,heals=0,0
+for index,board in ipairs(P.boards) do
+    for _,row in ipairs(board) do
+        for i,boss in ipairs(row[6]) do
+            local data=assert(P.starSources[index.."-"..row[1].."-"..i])
+            assert(data.duration>0 and data.dps==boss[2] and data.level>0)
+            local sum=0
+            for id,amount in pairs(P.unpackSpells(data.packed)) do
+                assert(P.starNames[id] and amount>=0)
+                sum=sum+amount
+            end
+            assert(math.abs(sum/10-boss[2])<=1)
+            assert((index>=7)==(data.healing==true))
+            if data.healing then
+                assert(data.dispels>=0)
+                heals=heals+1
+            end
+            covered=covered+1
+        end
+    end
+end
+assert(covered==600 and heals==115)
 print("PersonalBest OK")
