@@ -64,6 +64,12 @@ function P.personalBest(r)
     return best
 end
 
+-- Only the displayed label carries the WCL marker. Keep scores numeric for comparisons.
+function P.parseLabel(score,provisional)
+    if score==nil then return "" end
+    return (provisional and "~" or "")..score
+end
+
 function P.topRecord(r)
     local z=zone(r.zone)
     if type(z)~="number" or r.playerLevel~=60 then return end
@@ -86,7 +92,7 @@ function P.topRecord(r)
                 for i,hit in ipairs(row[6]) do
                     if norm(P.encounters[hit[1]])==boss(r) then
                         local data=P.starSources and P.starSources[index.."-"..id.."-"..i]
-                        return {parse=hit[3],dps=hit[2],level=hit[4] or (data and data.dps==hit[2] and data.level or nil),spec=id,index=index,
+                        return {parse=hit[3],provisional=hit.provisional,dps=hit[2],level=hit[4] or (data and data.dps==hit[2] and data.level or nil),spec=id,index=index,
                             player=P.names and P.names[index] and P.names[index][id]}
                     end
                 end

@@ -1,5 +1,10 @@
 # Versions de PersonalBest
 
+## 0.10.0-alpha
+
+- Actualisation des références All Stars et prise en compte des parses provisoires vérifiés.
+- Le signe ~ apparaît devant les scores provisoires dans les profils et les comparaisons, en conservant la couleur du score.
+
 ## 0.9.0-alpha
 
 - Détail par sort sur 600 combats All Stars. Soigneurs classés en HPS, avec sursoin et dissipations du joueur sur chaque combat.

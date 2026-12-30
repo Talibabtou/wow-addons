@@ -9,7 +9,7 @@ assert(#P.boards==9)
 for _,data in ipairs(P.boards) do
     local count,last=0,0
     for _,r in ipairs(data) do
-        assert(P.specs[r[1]] and r[2]>last and r[3]>0)
+        assert(P.specs[r[1]] and r[3]>0 and ((r[2]>last and r[4]>0) or (r[2]==0 and r[4]==0 and count==100)))
         assert(r[7]==60 and #r[5]>0 and #r[6]>0)
         for _,id in ipairs(r[5]) do assert(P.items[id]) end
         for _,hit in ipairs(r[6]) do assert(P.encounters[hit[1]] and hit[2]>0 and hit[3]<=100) end
@@ -219,6 +219,24 @@ P.db.rows={selected,best,wipe}
 assert(P.personalBest(selected)==best)
 local star=P.topRecord(selected)
 assert(star and star.spec==16 and star.index==2 and star.level>0)
+assert(P.parseLabel(0,true)=="~0" and P.parseLabel(100,true)=="~100")
+assert(P.parseLabel(nil,true)=="" and P.parseLabel(99,false)=="99")
+local checked=false
+for _,row in ipairs(P.boards[2]) do
+    if row[1]==16 then
+        local hit=row[6][1]
+        local saved=hit.provisional
+        hit.provisional=true
+        local provisional=P.topRecord(selected)
+        assert(provisional.provisional and provisional.parse==star.parse)
+        assert(P.parseLabel(provisional.parse,provisional.provisional)=="~"..star.parse)
+        hit.provisional=nil
+        assert(not P.topRecord(selected).provisional)
+        hit.provisional=saved
+        checked=true
+    end
+end
+assert(checked)
 selected.boss="Prêtresse de l’éclipse"
 assert(P.topRecord(selected))
 selected.boss="Sylvestris et Voltombre"
@@ -236,6 +254,8 @@ for index,board in ipairs(P.boards) do
     for _,row in ipairs(board) do
         for i,boss in ipairs(row[6]) do
             local data=assert(P.starSources[index.."-"..row[1].."-"..i])
+            assert(boss.provisional==nil or boss.provisional==true)
+            assert(type(boss[3])=="number" and boss[3]>=0 and boss[3]<=100)
             assert(data.duration>0 and data.dps==boss[2] and data.level>0)
             local sum=0
             for id,amount in pairs(P.unpackSpells(data.packed)) do
@@ -252,5 +272,15 @@ for index,board in ipairs(P.boards) do
         end
     end
 end
-assert(covered==600 and heals==115)
+assert(covered>=600 and heals==115)
+for raid=1,3 do
+    local seen={}
+    for index=raid,9,3 do
+        for _,r in ipairs(P.boards[index]) do
+            assert(not seen[r[1]])
+            seen[r[1]]=true
+        end
+    end
+    for id in pairs(P.specs) do assert(seen[id]) end
+end
 print("PersonalBest OK")

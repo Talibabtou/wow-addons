@@ -57,7 +57,9 @@ Le fichier commun contient une seule photographie des records pour tous les pers
 
 La base personnelle garde l’historique complet. Un index temporaire par boss accélère les comparaisons. La liste chronologique ne construit les fiches détaillées que pour les lignes visibles. Les tris, les recherches et les sauvegardes restent sensibles au volume total.
 
-Le relevé du 28 décembre 2026 regroupe les cent premières places par rôle, toutes régions. Chaque spécialisation affiche son meilleur rang observé, les points associés et son nombre de places. Les ex æquo suivent l’ordre publié. Une spécialisation absente du tableau peut exister hors du top 100. Les points agrégés d’un raid ne sont pas des DPS, des HPS ni des percentiles par boss.
+Un score tel que ~98 est provisoire chez Warcraft Logs. Le marqueur appartient au parse du boss, indépendamment du classement All Stars et du combat au meilleur débit. Vérifier le statut à chaque actualisation, même si la valeur est inchangée. Les lignes confirmées n’ont aucun préfixe. Si un rapport est incohérent, conserver la dernière référence vérifiée sans associer les sorts d’un ancien joueur à son successeur.
+
+Le relevé regroupe les cent premières places par rôle, toutes régions. Chaque spécialisation affiche son meilleur rang observé, les points associés et son nombre de places. Les ex æquo suivent l’ordre publié. Pour une spé absente du top 100 général, le classement filtré fournit son premier profil. La mention >100 indique un rang général inconnu au-delà de la centième place. Ce profil compte pour zéro place dans le top 100. Les points agrégés d’un raid ne sont pas des DPS, des HPS ni des percentiles par boss.
 
 | Raid | DPS | Tanks | Soigneurs |
 | --- | --- | --- | --- |
@@ -71,6 +73,6 @@ Pour actualiser AllStars.lua, relever ces neuf tableaux au même moment. Conserv
 
 ## Navigation
 
-La molette change de page dans Raid, Guilde, Donjons et All Stars. Un clic sur une spécialisation affiche son meilleur rang dans les trois raids pour le rôle choisi. Les points sont propres au raid. La fiche affiche le premier de la spé présent dans le top 100, ses meilleurs DPS par boss et les objets visibles sur son profil. Les objets peuvent différer de ceux portés lors des records. Un tiret indique un record absent. Les égalités suivent l’ordre du site. Les noms sont locaux dans Leaders.lua et les fiches publiques restent anonymes.
+La molette change de page dans Raid, Guilde, Donjons et All Stars. Un clic sur une spécialisation affiche son meilleur rang dans les trois raids pour le rôle choisi. Les points sont propres au raid. La fiche affiche le premier de la spé, ses meilleurs DPS par boss et les objets visibles sur son profil. Les objets peuvent différer de ceux portés lors des records. Un tiret indique un record absent. Les égalités suivent l’ordre du site. Les noms sont locaux dans Leaders.lua et les fiches publiques restent anonymes.
 
 Le lot local est réessayé à l’ouverture pour le personnage reconnu. Si Raid est vide et qu’un lot est disponible, vérifier le nom affiché avant de cliquer sur « Charger mon historique privé ». Ce bouton importe sur le personnage connecté. Les combats déjà importés sont ignorés.
