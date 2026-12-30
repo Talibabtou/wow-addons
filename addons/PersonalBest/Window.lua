@@ -154,7 +154,7 @@ local function build()
     end
     local function showReference(fields,name,r,v)
         fields[1]:SetText(name)
-        fields[2]:SetText(v and (v.parse and "Parse "..v.parse or "DPS") or "")
+        fields[2]:SetText(v and (v.parse and "Parse "..P.parseLabel(v.parse,v.provisional) or "DPS") or "")
         color(fields[2],scoreColor(v and v.parse))
         fields[3]:SetText(v and values(v) or "")
         local diff={}
@@ -216,6 +216,7 @@ local function build()
     local function points(row)
         return (("%.2f"):format(row[3]):gsub("%.",","))
     end
+    local function rankLabel(row) return row[2]>0 and "#"..row[2] or ">100" end
     local function board(index) return P.boards[(role-1)*3+index] end
     local starPage=label(stars,128,502,660,"",muted)
     local summary={}
@@ -377,16 +378,15 @@ local function build()
         stars:Hide()
         profile:Show()
         player:SetText(leader(row).."   ·   "..P.specs[row[1]])
-        rank:SetText("Niv. "..row[7].."   ·   1er spé   ·   #"..row[2].." "..roleNames[role].."   ·   "..points(row).." pts")
+        rank:SetText("Niv. "..row[7].."   ·   1er spé   ·   "..rankLabel(row).." "..roleNames[role].."   ·   "..points(row).." pts")
         rateTitle:SetText(role==3 and "HPS" or "DPS")
         dispelTitle:SetShown(role==3)
         encounterTitle:SetWidth(role==3 and 226 or 284)
         profileDamage.caption:SetText(role==3 and "Soins et dissipations" or "Dégâts par sort")
-        local indices,firstData={}
-        for i,entry in ipairs(board(raid)[1][6]) do indices[entry[1]]=i end
+        local firstData
         for i,line in ipairs(fights) do
             local hit=row[6][i]
-            local index=hit and indices[hit[1]]
+            local index=hit and i
             line.key=index and ((role-1)*3+raid).."-"..row[1].."-"..index
             local data=index and P.starSources and P.starSources[line.key]
             line.hit:SetShown(hit~=nil)
@@ -396,7 +396,7 @@ local function build()
                 firstData=firstData or line
             end
             line[1]:SetText(hit and P.encounters[hit[1]] or "")
-            line[2]:SetText(hit and hit[3] or "")
+            line[2]:SetText(hit and P.parseLabel(hit[3],hit.provisional) or "")
             color(line[2],scoreColor(hit and hit[3]))
             line[3]:SetText(hit and fmt(hit[2]) or "")
             line[1]:SetWidth(role==3 and 225 or 288)
@@ -438,7 +438,7 @@ local function build()
             if row then
                 local spec=P.specs[row[1]]
                 paint(line,index==selected)
-                line.rank:SetText("#"..row[2])
+                line.rank:SetText(rankLabel(row))
                 line.spec:SetText(spec)
                 color(line.spec,colors[spec:match("^%S+")] or white)
                 line.score:SetText(points(row))
@@ -452,20 +452,20 @@ local function build()
         summary[2]:SetText(raidNames[raid].."   ·   "..roleNames[role])
         summary[3]:SetText(points(row).." points")
         color(summary[3],gold)
-        summary[4]:SetText("Meilleur rang mondial   #"..row[2])
+        summary[4]:SetText(row[2]>0 and "Meilleur rang mondial   "..rankLabel(row) or "Hors du top 100 mondial")
         summary[5]:SetText(row[4]..(row[4]==1 and " place" or " places").." dans le top 100")
         summary[6]:SetText("Meilleur rang de la spé par raid")
         for i,zone in ipairs(raidNames) do
             local result="hors top 100"
             for _,other in ipairs(board(i)) do
-                if other[1]==row[1] then result="#"..other[2].."   ·   "..points(other).." pts" break end
+                if other[1]==row[1] then result=rankLabel(other).."   ·   "..points(other).." pts" break end
             end
             summary[6+i]:SetText(zone.."   "..result)
             color(summary[6+i],i==raid and gold or muted)
         end
         summary[10]:SetText(leader(row).."    ·    Niveau "..row[7])
         starPage:SetText(first.." – "..math.min(first+9,#data).." sur "..#data.." spécialisations  ")
-        status:SetText("Warcraft Logs Forever   ·   "..P.asOf.."   ·   Top 100 par rôle, toutes régions")
+        status:SetText("Warcraft Logs Forever   ·   "..P.asOf.."   ·   Top 100 mondial     ·     ~ Parse provisoire")
     end
     local function changeStars(start)
         if start<1 or start>#board(raid) then return end
