@@ -37,6 +37,11 @@ assert(not P.parse((line:gsub("03%-01","02-30"))))
 assert(not P.parse((line:gsub("Test","|Tfoo"))))
 local r=P.parse((line:gsub("03%-01","03-02")))[1]
 assert(P.compare(r)==500)
+local _,samples,parseMedian,parseCount=P.compare(r)
+assert(samples==1 and parseMedian==36 and parseCount==1)
+r.metric="rapport"
+assert(select(3,P.compare(r))==nil)
+r.metric="historique"
 local peer=assert(P.parse((line:gsub("^P;","G;"):gsub("Test","Peer"):gsub("500","490"))))
 P.add(peer)
 assert(P.compare(r,true)==490)
@@ -283,4 +288,44 @@ for raid=1,3 do
     end
     for id in pairs(P.specs) do assert(seen[id]) end
 end
+assert(star.sourceData and star.sourceData.dps==star.dps)
+local mine={{"Mêlée",id=0,amount=40},{"Mêlée",id=6603,amount=10},{"Test",id=3,amount=50}}
+local dual=P.spellComparison(mine,{packed="1=300;999999=700",dps=100},100)
+assert(#dual==3 and #mine==3 and mine[1].amount==40)
+for _,a in ipairs(dual) do
+    if a[1]=="Mêlée" then assert(a.share==50 and a.other==30)
+    elseif a[1]=="Test" then assert(a.mine and not a.theirs)
+    else assert(not a.mine and a.other==70) end
+end
+assert(not P.spellComparison(mine,{healing=true,dps=10,packed="1=100"},100))
+assert(not P.spellComparison(mine,nil,100))
+local compact={}
+P.db={visits={{0,1,"Raid",60,62,20,"PALADIN"}},bosses={},rows={}}
+for i=1,2000 do
+    local t={1,i%10,"Boss "..i%10,i,10,true,"Vindicte",i%5,60,20,"2026-01-01","Test",i%27}
+    if i%7==0 then t[13]=nil end
+    P.db.bosses[i]=t
+    compact[i]=i
+end
+compact[2001]={r=selected,n=2001}
+selected.day="2026-01-02"
+for _,key in ipairs({"day","level","dps","parse","boss"}) do
+    for _,asc in ipairs({true,false}) do
+        local list,full={},{}
+        for i,item in ipairs(compact) do
+            list[i]=item
+            full[i]={r=P.listRecord(item),n=i}
+        end
+        P.sortRows(full,key,asc)
+        local build,get=P.pageOrder(list,key,asc)
+        assert(not build(1))
+        while not build(100) do end
+        for i,expected in ipairs(full) do assert(get(i)==compact[expected.n]) end
+        assert(not get(#list+1) and get(1)==compact[full[1].n])
+    end
+end
+local latestBoss=P.listRecord(2000)
+assert(P.personalBest(latestBoss).dps==2.6)
 print("PersonalBest OK")
+
+dofile("tests/personalbest_window.lua")

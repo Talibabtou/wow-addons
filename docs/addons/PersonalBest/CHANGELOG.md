@@ -1,5 +1,11 @@
 # Versions de PersonalBest
 
+## 0.11.0-alpha
+
+- Écarts de parse et de DPS par rapport à la médiane des victoires antérieures à iLvl ±1.
+- Comparaison par sort avec le meilleur DPS du premier All Stars de la spécialisation sur ce raid.
+- Tri progressif des longs historiques et lecture des fiches locales à la demande.
+
 ## 0.10.0-alpha
 
 - Actualisation des références All Stars et prise en compte des parses provisoires vérifiés.

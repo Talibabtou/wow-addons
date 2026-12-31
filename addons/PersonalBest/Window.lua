@@ -144,6 +144,7 @@ local function build()
             label(compare,680,y+30,280,"",white,nil,"RIGHT"),label(compare,544,y+61,416,"",muted)}
     end
     local personal,world=section(229),section(362)
+    local trend=label(compare,544,319,417,"",muted,"GameFontHighlightSmall")
     local extra=label(compare,544,456,417,"",muted,"GameFontHighlightSmall")
     local function values(r)
         return fmt(r.dps).." DPS"..(r.level and ("    ·    iLvl "..r.level) or "")
@@ -187,17 +188,21 @@ local function build()
         if record then
             showReference(personal,r.parse and "Meilleur parse personnel" or "Meilleur DPS personnel",r,nil)
             personal[1]:SetText("|cff64df89"..personal[1]:GetText().."|r")
-            local median,n=P.compare(r)
-            if median and median>0 then
-                local delta=(r.dps/median-1)*100
-                personal[2]:SetText(change(delta,("%+.1f %%"):format(delta)))
-                personal[3]:SetText("vs médiane · "..n.." combats")
-            else
-                personal[2]:SetText(r.zone)
-            end
+            personal[3]:SetText(r.zone)
         else
             showReference(personal,best and ("Record personnel    ·    "..best.day) or "Aucune victoire comparable",r,best)
         end
+        local median,n,parse,pn=P.compare(r)
+        local changes={}
+        if parse and pn==n then
+            local diff=r.parse-parse
+            changes[1]=change(diff,("%+.1f pts"):format(diff):gsub("%.",","))
+        end
+        if median and median>0 then
+            local diff=(r.dps/median-1)*100
+            changes[#changes+1]=change(diff,("%+.1f %% DPS"):format(diff):gsub("%.",","))
+        end
+        trend:SetText(#changes>0 and ("Médiane · "..n.." victoire"..(n>1 and "s" or "").." à iLvl ±1    "..table.concat(changes,"   ")) or "")
         showReference(world,top and ("N° 1 All Stars    ·    "..(top.player or r.spec)) or "Aucun record All Stars pour ce combat",r,top)
         extra:SetText(top and ("Records du premier du raid sur ce boss   ·   "..P.asOf) or "")
     end
@@ -502,6 +507,8 @@ local function build()
     local caption=label(spells,184,64,780,"",gold,"GameFontNormalLarge")
     local footer=label(spells,26,507,480,"",muted)
     local columns={{66,235,"Source"},{500,118,"Part"},{632,170,"Dégâts"},{815,150,"DPS"}}
+    local vs=button(spells,797,60,182,30,"Comparer All Stars")
+    local original,reference,compared,secondsPlayed,myTotal
     local rows={}
     for i=0,14 do
         local y=102+i*26
@@ -511,6 +518,9 @@ local function build()
             row.track:SetDrawLayer("BORDER")
             row.bar=box(spells,310,y+8,213,9,.93,.74,.34)
             row.bar:SetDrawLayer("ARTWORK")
+            row.other=box(spells,310,y+14,213,5,.44,.69,.94)
+            row.other:SetDrawLayer("ARTWORK")
+            row.other:Hide()
         end
         rows[i]=row
         for j,c in ipairs(columns) do
@@ -543,9 +553,17 @@ local function build()
             local row=rows[i]
             row.bg:SetShown(a~=nil)
             row.track:SetShown(a~=nil)
-            row.bar:SetShown(a~=nil)
+            local dual=compared~=nil and entries==compared
+            row.bar:SetShown(a~=nil and a.amount>0)
+            row.other:SetShown(dual and a~=nil and a.rate>0)
+            row.bar:SetHeight(dual and 5 or 9)
+            if dual and a then
+                local scale=213/compared.maximum
+                row.bar:SetWidth(math.max(1,a.share*scale))
+                row.other:SetWidth(math.max(1,a.other*scale))
+            end
             if a then
-                row.bar:SetWidth(math.max(1,213*a.amount/math.max(1,entries[1].amount)))
+                if not dual then row.bar:SetWidth(math.max(1,213*a.amount/math.max(1,entries[1].amount))) end
                 row.bar:SetColorTexture(barColor(a.id,a[1]))
             end
             row.icon:SetTexture(a and a.icon or nil)
@@ -554,12 +572,41 @@ local function build()
         footer:SetText(#entries==0 and "Détail des sorts absent de ce relevé." or
             (start.." – "..math.min(start+13,#entries).." sur "..#entries.."     ·     Molette"..(estimated and "     ·     Montants estimés" or "")))
     end
+    local function switchSpells(dual)
+        if dual and not compared then
+            compared=P.spellComparison(original,reference,myTotal)
+            if not compared then return end
+            compared.maximum=1
+            for _,a in ipairs(compared) do
+                compared.maximum=math.max(compared.maximum,a.share,a.other)
+                local spell=type(a.id)=="number" and a.id>1 and C_Spell.GetSpellInfo(a.id)
+                a.icon=a.icon or spell and spell.iconID or 132223
+                a[2]=a.mine and fmt(a.share).." %" or "—"
+                a[3]=a.theirs and ("|cff70b0f0"..fmt(a.other).." %|r") or "—"
+                a[4]=(a.mine and fmt(a.amount/secondsPlayed) or "—").." / "..(a.theirs and fmt(a.rate) or "—")
+            end
+        end
+        entries,firstSpell=dual and compared or original,1
+        rows[0][2]:SetText(dual and "Toi" or "Part")
+        rows[0][3]:SetText(dual and "|cff70b0f0All Stars|r" or "Dégâts")
+        rows[0][4]:SetText(dual and "DPS · toi / n° 1" or "DPS")
+        vs.caption:SetText(dual and "Mes dégâts" or "Comparer All Stars")
+        totals:SetText(dual and ("DPS    "..fmt(myTotal/secondsPlayed).." / "..fmt(reference.dps))
+            or ("%.0f Dégâts     ·     %s DPS"):format(myTotal,fmt(myTotal/secondsPlayed)))
+        pageSpells(0)
+    end
+    vs:SetScript("OnClick",function() switchSpells(entries==original) end)
     local function showSpells(parent,name,data)
         closeLink()
         returnTo=parent
         parent:Hide()
         spells:Show()
         entries,firstSpell={},1
+        original,compared,reference=nil,nil,nil
+        rows[0][2]:SetText("Part")
+        vs.caption:SetText("Comparer All Stars")
+        vs:Hide()
+        caption:SetWidth(780)
         local rates=P.sources and data.key and P.sources[data.key]
         if data.packed then
             rates=P.unpackSpells(data.packed)
@@ -590,8 +637,15 @@ local function build()
             if not rates and sum>0 and total-sum>1 then add("Non détaillé",total-sum) end
         end
         table.sort(entries,function(a,b) return a.amount>b.amount end)
+        if parent==body and data.scope=="P" and data.win and #entries>0 and sum>0 then
+            local top=P.topRecord(data)
+            if top and top.sourceData and top.sourceData.packed and top.sourceData.packed~="" and top.dps>0 then
+                original,reference,secondsPlayed,myTotal=entries,top.sourceData,seconds,total
+                caption:SetWidth(600)
+                vs:Show()
+            end
+        end
         pageSpells(0)
-
     end
     button(spells,20,60,146,30,"<  Retour"):SetScript("OnClick",function()
         spells:Hide()
@@ -610,8 +664,10 @@ local function build()
     local missing=label(body,318,502,190,"Sans détail par sort",muted,"GameFontHighlightSmall","RIGHT")
     local expanded=P.db.expanded==true
     local toggle=button(body,750,490,205,27,"Détails du combat")
-    local cached
+    local cached,ordered
     local function render(reuse)
+        f:SetScript("OnUpdate",nil)
+        if not reuse then cached,ordered=nil,nil end
         closeLink()
         status:SetText(P.db.status or "")
         for i,b in ipairs(tabs) do paint(b,mode==i) end
@@ -633,32 +689,81 @@ local function build()
                     list[#list+1]={r=r,n=#list+1}
                 end
             end
-            if mode==4 then
-                for i,v in ipairs(P.db.visits) do
-                    if P.dungeon(v) then
-                        local row=P.visitRow(i,v)
-                        include(row)
-                        if chosen and chosen.run==v then chosen=row end
-                    end
-                end
-            end
-            for _,r in ipairs(P.db.rows) do
-                if (mode==2 and r.scope=="G") or (r.scope=="P" and
-                    (mode==4 and P.importDungeon(r) or mode==1 and not P.importDungeon(r))) then include(r) end
-            end
-            if mode==1 or mode==4 then
-                for _,t in ipairs(P.db.bosses) do
-                    if P.dungeon(P.db.visits[t[1]])==(mode==4) then
-                        if q=="" and sortKey=="day" then
-                            list[#list+1]={r={day=t[11],stamp=t[4]},tuple=t,n=#list+1}
-                        else
-                            include(P.unpackBoss(t))
+            local visits,imports,bosses=P.db.visits,P.db.rows,P.db.bosses
+            local known={}
+            local visitLimit=(mode==4 or mode==1 and #imports>0) and #visits or 0
+            local limit=(mode==1 or mode==4) and #bosses or 0
+            local visit,import,index=0,0,0
+            local buildOrder
+            local function advance()
+                if visit<visitLimit then
+                    local last=math.min(visit+500,visitLimit)
+                    for i=visit+1,last do
+                        local v=visits[i]
+                        if #imports>0 then P.noteDungeon(known,v) end
+                        if mode==4 and P.dungeon(v) then
+                            if q=="" and sortKey=="day" then
+                                list[#list+1]={visit=i,n=#list+1,day=date("%Y-%m-%d",v[1]),stamp=v[1]}
+                            else
+                                include(P.visitRow(i,v))
+                            end
+                            if chosen and chosen.run==v then chosen=P.visitRow(i,v) end
                         end
-                        if chosen and chosen.visit==t[1] and chosen.stamp==t[4] then chosen=P.unpackBoss(t) end
                     end
+                    visit=last
+                    if visit<visitLimit then return false end
                 end
+                if import<#imports then
+                    local last=math.min(import+500,#imports)
+                    for i=import+1,last do
+                        local r=imports[i]
+                        if mode==2 and r.scope=="G" or r.scope=="P" and mode~=2
+                            and P.importDungeon(r,known)==(mode==4) then include(r) end
+                    end
+                    import=last
+                    if import<#imports then return false end
+                end
+                if index<limit then
+                    local last=math.min(index+1500,limit)
+                    for i=index+1,last do
+                        local t=bosses[i]
+                        local v=P.db.visits[t[1]]
+                        if P.dungeon(v)==(mode==4) then
+                            if q=="" or (v[3].." "..t[3].." "..t[12]):lower():find(q,1,true) then
+                                list[#list+1]=i
+                            end
+                            if chosen and chosen.visit==t[1] and chosen.stamp==t[4] then chosen=P.unpackBoss(t) end
+                        end
+                    end
+                    index=last
+                    if index<limit then return false end
+                end
+                if #list<=512 then
+                    P.sortRows(list,sortKey,ascending)
+                    return true
+                end
+                if not buildOrder then buildOrder,ordered=P.pageOrder(list,sortKey,ascending) end
+                return buildOrder(750)
             end
-            P.sortRows(list,sortKey,ascending)
+            if not advance() then
+                total=0
+                count:SetText("Tri en cours…")
+                page:SetText("")
+                for _,b in ipairs(buttons) do b:Hide() end
+                for _,t in ipairs(detail) do t:SetText("") end
+                restore:Hide()
+                compare:Hide()
+                toggle:Hide()
+                damageButton:Hide()
+                missing:Hide()
+                f:SetScript("OnUpdate",function()
+                    if advance() then
+                        cached=list
+                        render(true)
+                    end
+                end)
+                return
+            end
             cached=list
         end
         restore:SetShown(mode==1 and #list==0 and query:GetText()=="" and P.seed~=nil)
@@ -667,8 +772,9 @@ local function build()
         if offset>=#list then offset=0 end
 
         for i,b in ipairs(buttons) do
-            local item=list[i+offset]
-            local r=item and (item.tuple and P.unpackBoss(item.tuple) or item.r)
+            local item
+            if ordered then item=ordered(i+offset) else item=list[i+offset] end
+            local r=item and P.listRecord(item)
             if not chosen then chosen=r end
             b.record=r
             b:SetShown(r~=nil)
@@ -810,6 +916,7 @@ local function build()
         end)
     end
     local function move(step)
+        if total==0 then return end
         if step>0 and offset+7>=total then return end
         offset=math.max(0,offset+step)
         chosen=nil
@@ -892,7 +999,10 @@ local function build()
     end
     P.refresh=function() if f:IsShown() then render() end end
     f:SetScript("OnShow",function() render() end)
-    f:SetScript("OnHide",function() cached=nil end)
+    f:SetScript("OnHide",function()
+        f:SetScript("OnUpdate",nil)
+        cached,ordered=nil,nil
+    end)
     render()
 end
 SLASH_PERSONALBEST1="/pbest"
