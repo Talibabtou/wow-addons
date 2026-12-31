@@ -36,6 +36,8 @@ Le [journal de restauration](docs/HISTORIQUE.md) distingue les sources disponibl
 
 Depuis la racine, lancer `python scripts/verify.py` avec Python 3.10+ et Git. Pour vérifier une archive locale, utiliser `python scripts/verify.py chemin/vers/archive.zip`. Les fichiers ZIP ne sont pas suivis dans Git.
 
+[Contrôles de sécurité et inventaire SBOM](docs/security/audit-report.md) · [Dépannage GitHub Actions](docs/ci/troubleshooting.md)
+
 ## Contributions et licences
 
 Voir [AGENTS.md](AGENTS.md) pour les conventions de développement. Les licences et crédits sont propres à chaque module. CritShakeForever conserve [COPYING](addons/CritShakeForever/COPYING) et la [notice WombatLog](addons/CritShakeForever/LICENSE-WombatLog.txt).

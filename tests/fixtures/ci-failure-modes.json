@@ -1,0 +1,7 @@
+[
+  {"jobs": [], "expected": ["aucun-job"]},
+  {"jobs": [{"status":"queued","runner_name":null},{"status":"queued","runner_name":""}], "expected": ["attente-machine","attente-machine"]},
+  {"jobs": [{"status":"queued","runner_name":"host"},{"status":"in_progress"}], "expected": ["queued","in_progress"]},
+  {"jobs": [{"status":"completed","conclusion":"failure"},{"status":"completed","conclusion":"success"}], "expected": ["failure","success"]},
+  {"jobs": [{"status":"completed","conclusion":"cancelled"},{"status":"completed","conclusion":"timed_out"}], "expected": ["cancelled","timed_out"]}
+]
