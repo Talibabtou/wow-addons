@@ -2,6 +2,12 @@
 
 Ouvre `/pbest` ou `/personalbest`. La fenêtre autonome ne dépend ni de FlareUI ni de RaidRoster. Elle reste fermée en combat si tu ne l’ouvres pas. Les données restent dans PersonalBestDB, par personnage. WoW les écrit à la déconnexion ou au rechargement de l’interface.
 
+## Progression
+
+Sur un boss, la ligne sous le record donne l’écart avec la médiane des victoires antérieures à iLvl ±1. Le parse est exprimé en points et le DPS en pourcentage. Le nombre de victoires indique la taille de l’échantillon. La ligne reste vide sans référence. Le parse apparaît seulement si tous les combats comparés ont un percentile du même type. La durée du combat et la composition du groupe peuvent aussi expliquer les écarts.
+
+Dans **Dégâts par sort**, ouvre **Comparer All Stars** sur une victoire personnelle avec une référence disponible. La barre du haut correspond à ta part des dégâts, celle du bas en bleu à la part du premier de ta spécialisation sur le raid, lors de son meilleur DPS sur ce boss. Les deux barres partagent la même échelle, relative à la plus grande part. La dernière colonne donne les deux DPS dans le même ordre. Un tiret indique une source absente du relevé. Les sorts de même nom sont regroupés pour cette vue. **Mes dégâts** rétablit les montants individuels.
+
 ## Dégâts par sort
 
 Sélectionner une ligne puis utiliser le bouton sous le tableau de gauche pour les sorts du boss ou des packs. La vue de comparaison ou de détail reste sélectionnée. Les barres sont relatives à la première source. Les sources absentes sont signalées. Le compteur est interrogé à nouveau si les détails tardent à arriver. Les anciens détails disponibles sont conservés sous forme compacte après 30 boss ou 10 visites. Le volume total augmente avec les combats. Les relevés déjà privés de détail ne sont pas reconstitués.
@@ -48,6 +54,8 @@ Pour tester, entrer dans un donjon de son niveau, tuer un pack, attendre la fin 
 Le filtre local utilise les identifiants de carte du client et les plages inclusives de Runs.lua. Les plages proviennent des données de donjons Forever disponibles localement. Les complexes à plusieurs ailes utilisent leur enveloppe commune sauf quand une aile du Monastère écarlate est identifiée. Les raids sont ouverts à la collecte au niveau 60. Un donjon inconnu est ignoré et son identifiant apparaît dans l’état. Le filtre ne modifie pas les archives déjà enregistrées.
 
 Les tableaux numériques visits et bosses ne conservent ni événements individuels ni listes de joueurs. Les ajouts ne parcourent pas l’historique. La fenêtre trie à l’ouverture ou au changement de filtre et libère la liste de travail à la fermeture. Pas de purge automatique.
+
+La fenêtre conserve les indices des combats locaux et lit les fiches visibles. Pour les longues listes, le filtre et le tri avancent par lots sur plusieurs images. Seules les pages atteintes sont ordonnées complètement. Changer de filtre ou fermer la fenêtre interrompt le travail. La commande `lua5.4 tests/personalbest_load.lua` mesure la mémoire de la liste de boss et le temps de calcul sur 10 000, 50 000 et 100 000 combats synthétiques. Cette mesure exclut les données enregistrées et le rendu WoW.
 
 ## All Stars
 

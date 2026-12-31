@@ -89,12 +89,15 @@ function P.measured(r)
         v[11],v[12],v[13]=v[11]+r.amount,v[12]+r.duration,v[13]+1
     end
 end
-function P.unpackBoss(t)
+function P.unpackBoss(t,out)
     local v=P.db.visits[t[1]]
-    return {visit=t[1],id=t[2],boss=t[3],stamp=t[4],duration=t[5],win=t[6],
-        spec=t[7],level=t[8]>0 and t[8] or nil,playerLevel=t[9],mode=t[10],
-        day=t[11],player=t[12],dps=t[13] and t[13]/t[5],source="WoW",scope="P",
-        amount=t[13],spells=t.spells,zone=v[3],class=v[7],map=v[2]}
+    local r=out or {}
+    r.visit,r.id,r.boss,r.stamp,r.duration,r.win=t[1],t[2],t[3],t[4],t[5],t[6]
+    r.spec,r.level,r.playerLevel,r.mode=t[7],t[8]>0 and t[8] or nil,t[9],t[10]
+    r.day,r.player,r.dps=t[11],t[12],t[13] and t[13]/t[5]
+    r.source,r.scope,r.amount,r.spells="WoW","P",t[13],t.spells
+    r.zone,r.class,r.map=v[3],v[7],v[2]
+    return r
 end
 function P.dungeon(v)
     return v.kind=="party" or (not v.kind and (v.global~=nil or levels[v[2]]~=nil))

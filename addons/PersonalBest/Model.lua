@@ -57,7 +57,12 @@ function P.personalBest(r)
         if not best or score>(best.parse or -1) or score==(best.parse or -1) and v.dps>best.dps then best=v end
     end
     if r.source=="WoW" then
-        for _,t in ipairs(history(r.id)) do consider(P.unpackBoss(t)) end
+        local scratch={}
+        for _,t in ipairs(history(r.id)) do
+            local prior=best
+            consider(P.unpackBoss(t,scratch))
+            if best~=prior then scratch=prior or {} end
+        end
     else
         for _,v in ipairs(P.db.rows) do consider(v) end
     end
@@ -93,6 +98,7 @@ function P.topRecord(r)
                     if norm(P.encounters[hit[1]])==boss(r) then
                         local data=P.starSources and P.starSources[index.."-"..id.."-"..i]
                         return {parse=hit[3],provisional=hit.provisional,dps=hit[2],level=hit[4] or (data and data.dps==hit[2] and data.level or nil),spec=id,index=index,
+                            sourceData=data and not data.healing and data.dps==hit[2] and data or nil,
                             player=P.names and P.names[index] and P.names[index][id]}
                     end
                 end
@@ -111,13 +117,18 @@ function P.logsURL(index,spec)
     return base.."zone/rankings/"..z.."?class="..role.."&boss=-1"
 end
 
-function P.importDungeon(r)
+function P.importDungeon(r,known)
     if raids[norm(r.zone)] then return false end
     if r.playerLevel and r.playerLevel<60 then return true end
+    if known then return known[norm(r.zone)]==true end
     for _,v in ipairs(P.db.visits) do
         if P.dungeon(v) and norm(v[3])==norm(r.zone) then return true end
     end
     return false
+end
+
+function P.noteDungeon(known,v)
+    if P.dungeon(v) then known[norm(v[3])]=true end
 end
 
 function P.complete(r)
@@ -127,23 +138,91 @@ function P.complete(r)
     end
 end
 
-function P.sortRows(list,key,ascending)
+-- Numeric indices refer to compact boss tuples.
+-- Imports still use their original record. No detail tables in the sort buffer.
+function P.listRecord(item)
+    if type(item)~="number" then
+        if item.visit then return P.visitRow(item.visit,P.db.visits[item.visit]) end
+        return item.r
+    end
+    return P.unpackBoss(P.db.bosses[item])
+end
+
+local function order(key,ascending)
+    local bosses=P.db.bosses
+    local function fields(item)
+        if type(item)~="number" then
+            if item.visit then return item.day,item.day,item.stamp,0,item.n end
+            local r=item.r
+            return r[key],r.day,r.stamp or 0,0,item.n
+        end
+        local t=bosses[item]
+        local value
+        if key=="day" then value=t[11]
+        elseif key=="level" and t[8]>0 then value=t[8]
+        elseif key=="boss" then value=t[3]
+        elseif key=="dps" and t[13] then value=t[13]/t[5] end
+        return value,t[11],t[4],1,item
+    end
     local function before(a,b)
-        local x,y=a.r[key],b.r[key]
+        local x,da,ta,ka,ia=fields(a)
+        local y,db,tb,kb,ib=fields(b)
         if x~=y then
             if x==nil then return false end
             if y==nil then return true end
             if ascending then return x<y end
             return x>y
         end
-        if a.r.day~=b.r.day then return a.r.day>b.r.day end
-        local ta,tb=a.r.stamp or 0,b.r.stamp or 0
+        if da~=db then return da>db end
         if ta~=tb then
             if key=="day" and ascending then return ta<tb end
             return ta>tb
         end
-        return a.n<b.n
+        if ka~=kb then return ka<kb end
+        return ia<ib
     end
+    return before
+end
+
+-- Keep the unseen rows in a heap. Build it in bounded slices, then extract
+-- only the pages that have actually been requested.
+function P.pageOrder(list,key,ascending)
+    local before=order(key,ascending)
+    local n=#list
+    local cursor=math.floor(n/2)
+    local function sink(i)
+        local value=list[i]
+        while i*2<=n do
+            local child=i*2
+            if child<n and before(list[child+1],list[child]) then child=child+1 end
+            if not before(list[child],value) then break end
+            list[i]=list[child]
+            i=child
+        end
+        list[i]=value
+    end
+    return function(budget)
+        while cursor>0 and budget>0 do
+            sink(cursor)
+            cursor=cursor-1
+            budget=budget-1
+        end
+        return cursor==0
+    end,function(index)
+        -- Sorted prefix is stored backwards at the end of the same array.
+        local pos=#list-index+1
+        if pos<1 then return end
+        while n>=pos do
+            list[1],list[n]=list[n],list[1]
+            n=n-1
+            if n>1 then sink(1) end
+        end
+        return list[pos]
+    end
+end
+
+function P.sortRows(list,key,ascending)
+    local before=order(key,ascending)
     -- Single chronological streams, including old imports, often only need reversal.
     if key=="day" and #list>1 then
         local reverse=before(list[2],list[1])
@@ -223,7 +302,7 @@ end
 function P.compare(r,peers)
     if not r.win or not r.dps or not r.level or r.level<=0 or not r.playerLevel
         or not r.class or r.class=="?" or r.spec=="?" or r.mode=="?" then return end
-    local samples = {}
+    local samples,parses = {},{}
     local function consider(s)
         local cohort=peers and s.scope=="G" and s.player~=r.player
         local earlier=s.day<r.day or (s.day==r.day and s.stamp and r.stamp and s.stamp<r.stamp)
@@ -233,18 +312,62 @@ function P.compare(r,peers)
             and s.mode==r.mode and s.map==r.map and s.id==r.id
             and s.zone==r.zone and s.boss==r.boss and math.abs(s.level-r.level)<=1 then
             samples[#samples+1]=s.dps
+            if not peers and r.parse and s.parse and r.metric==s.metric then
+                parses[#parses+1]=s.parse
+            end
         end
     end
     if r.source=="WoW" then
         if peers then return end
+        local scratch={}
         for _,t in ipairs(history(r.id)) do
-            consider(P.unpackBoss(t))
+            consider(P.unpackBoss(t,scratch))
         end
     else
         for _,s in ipairs(P.db.rows) do consider(s) end
     end
-    table.sort(samples)
-    local n=#samples
-    if n>0 then return (samples[math.ceil(n/2)]+samples[math.floor(n/2)+1])/2,n end
-    return nil,0
+    local function median(values)
+        local n=#values
+        if n==0 then return end
+        table.sort(values)
+        return (values[math.ceil(n/2)]+values[math.floor(n/2)+1])/2
+    end
+    return median(samples),#samples,median(parses),#parses
+end
+
+-- Merge ranks of one named spell for comparison only. Keep the original table intact.
+function P.spellComparison(entries,reference,total)
+    if not reference or reference.healing or not reference.dps or reference.dps<=0
+        or not reference.packed or not total or total<=0 then return end
+    local out,byName={},{}
+    local function get(id,name,icon)
+        if id==0 or id==1 or id==6603 then name="Mêlée" end
+        local key=(name=="Familier" or name=="Non détaillé") and name..id or name
+        local row=byName[key]
+        if not row then
+            row={name,id=id,icon=icon,amount=0,rate=0}
+            byName[key]=row
+            out[#out+1]=row
+        end
+        return row
+    end
+    for _,a in ipairs(entries) do
+        local row=get(a.id,a[1],a.icon)
+        row.amount=row.amount+a.amount
+        row.mine=true
+    end
+    for id,value in pairs(P.unpackSpells(reference.packed)) do
+        local row=get(id,P.starNames[id] or ("Sort "..id))
+        row.rate=row.rate+value/10
+        row.theirs=true
+    end
+    for _,a in ipairs(out) do
+        a.share=100*a.amount/total
+        a.other=100*a.rate/reference.dps
+    end
+    table.sort(out,function(a,b)
+        if a.amount~=b.amount then return a.amount>b.amount end
+        return a.rate>b.rate
+    end)
+    return out
 end
