@@ -4,9 +4,10 @@ import shutil
 import subprocess
 import xml.etree.ElementTree as ET
 from pathlib import Path
+from security_evidence import evidence
 from verify import ROOT, check_catalog, check_sources
 
-PRIVATE = {"wtf", "savedvariables", "logs", "screenshots", "backups", "private", ".env"}
+PRIVATE = {"wtf", "savedvariables", "logs", "screenshots", "backups", "private", ".env", "cache"}
 BLOCKED = {".bak", ".old", ".log", ".key", ".pem", ".zip", ".7z", ".bundle", ".pfx"}
 
 
@@ -36,11 +37,7 @@ def check_addon(folder):
 def check():
     check_catalog()
     check_sources()
-    tracked = subprocess.check_output(["git", "ls-files", "-z"], cwd=ROOT).decode().split("\0")
-    for item in filter(None, tracked):
-        check_path(Path(item))
-        if (ROOT / item).is_symlink():
-            raise ValueError(f"Lien suivi : {item}")
+    evidence(ROOT, check_path)
     compiler = shutil.which("luac5.4") or shutil.which("luac") or shutil.which("texluac")
     if not compiler:
         raise RuntimeError("Installer Lua 5.4 avec luac")

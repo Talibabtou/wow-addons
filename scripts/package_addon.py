@@ -5,6 +5,7 @@ import re
 import subprocess
 from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
+from security_evidence import inspect_file
 from check import ROOT, check_addon, check_path, check_sources
 
 
@@ -23,15 +24,19 @@ def build(tag, output):
     paths = sorted(Path(p) for p in files.decode().split("\0") if p)
     if not paths or set(paths) != {p.relative_to(ROOT) for p in folder.rglob("*") if p.is_file()}:
         raise ValueError("Contenu local différent de la liste des fichiers suivis")
+    checked = {}
+    for path in paths:
+        check_path(path)
+        checked[path] = (ROOT / path).read_bytes()
+        inspect_file(path, checked[path])
     output.mkdir(parents=True, exist_ok=True)
     target = output / f"{name}-v{version}.zip"
     with ZipFile(target, "w") as archive:
         for path in paths:
-            check_path(path)
             info = ZipInfo(path.relative_to("addons").as_posix())
             info.create_system = 3
             info.external_attr = 0o100644 << 16
-            archive.writestr(info, (ROOT / path).read_bytes(), compress_type=ZIP_DEFLATED)
+            archive.writestr(info, checked[path], compress_type=ZIP_DEFLATED)
     with ZipFile(target) as archive:
         if archive.testzip() or f"{name}/{name}.toc" not in archive.namelist():
             raise ValueError("ZIP incomplet")
